@@ -35,6 +35,7 @@ const NAV_GROUPS: NavGroup[] = [
     items: [
       { href: '/ke-hoach', label: 'Hôm nay', icon: '🎯', roles: ['admin', 'employee'] },
       { href: '/ke-hoach/tuan', label: 'Tuần', icon: '📆', roles: ['admin', 'employee'] },
+      { href: '/ke-hoach/koc', label: 'KOC', icon: '🎬', roles: ['admin', 'employee'] },
       { href: '/ke-hoach/doi', label: 'Bảng đội', icon: '👥', roles: ['admin'] },
       { href: '/ke-hoach/thang', label: 'Tháng', icon: '🗓️', roles: ['admin'] },
     ],

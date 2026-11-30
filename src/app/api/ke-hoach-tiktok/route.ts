@@ -2,8 +2,9 @@ import { NextRequest, NextResponse } from 'next/server';
 import { sessionUser } from '@/lib/server-security';
 import { khGetPlan, khSavePlan, khIsMonth } from '@/lib/ke-hoach-tiktok-server';
 import type { KhPlan, KhProduct } from '@/lib/ke-hoach-tiktok';
+import { khkPublic } from '@/lib/ke-hoach-koc';
 
-// Kế hoạch TikTok có giá vốn hàng gửi KOC nên chỉ admin được xem và sửa.
+// Kế hoạch TikTok có giá vốn hàng gửi KOC: chỉ admin được sửa và xem đủ; nhân viên chỉ nhận phần chỉ tiêu KOC, video (đã bỏ mọi số tiền).
 export const dynamic = 'force-dynamic';
 
 function fail(status: number, message: string) {
@@ -45,10 +46,11 @@ export async function GET(req: NextRequest) {
   try {
     const u = await sessionUser(req);
     if (!u) return fail(401, 'Chưa đăng nhập hoặc phiên đã hết hạn');
-    if (u.role !== 'admin') return fail(403, 'Chỉ admin được xem kế hoạch TikTok');
+    if (u.role !== 'admin' && u.role !== 'employee') return fail(403, 'Tài khoản này không xem được kế hoạch TikTok');
     const month = new URL(req.url).searchParams.get('month') || '';
     if (!khIsMonth(month)) return fail(400, 'Tháng không hợp lệ');
-    return ok({ plan: await khGetPlan(month) });
+    const plan = await khGetPlan(month);
+    return ok({ plan: plan && u.role !== 'admin' ? khkPublic(plan) : plan });
   } catch (e) {
     return fail(500, e instanceof Error ? e.message : 'Lỗi hệ thống');
   }

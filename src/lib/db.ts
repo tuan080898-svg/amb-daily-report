@@ -1006,10 +1006,12 @@ export async function dbSaveDoiChieuSessions(list: DcSession[]): Promise<void> {
 
 // Kế hoạch doanh số TikTok theo tháng (chỉ admin)
 export async function dbGetKhTiktok(month: string): Promise<KhPlan | null> {
+  if (!supabase) { try { return JSON.parse(localStorage.getItem('amb_demo_koc_' + month) || 'null') as KhPlan | null; } catch { return null; } }
   const r = await callApi<{ plan: KhPlan | null }>('/api/ke-hoach-tiktok?month=' + encodeURIComponent(month));
   return r.plan || null;
 }
 export async function dbSaveKhTiktok(plan: KhPlan): Promise<KhPlan> {
+  if (!supabase) { try { localStorage.setItem('amb_demo_koc_' + plan.month, JSON.stringify(plan)); } catch { /* không lưu được */ } return plan; }
   const r = await postApi('/api/ke-hoach-tiktok', 'save', plan) as { plan: KhPlan };
   return r.plan;
 }

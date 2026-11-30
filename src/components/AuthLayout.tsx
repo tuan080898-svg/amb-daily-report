@@ -55,6 +55,7 @@ function getPageTitle(pathname: string): string {
     '/ke-hoach/thang': 'Kế hoạch tháng',
     '/ke-hoach/tuan': 'Kế hoạch tuần mới',
     '/ke-hoach/doi': 'Bảng đội',
+    '/ke-hoach/koc': 'Kế hoạch KOC',
     '/reports': 'Nhập báo cáo',
     '/reports/history': 'Lịch sử',
     '/reports/sku': 'SP bán chạy',
