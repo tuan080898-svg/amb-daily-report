@@ -4,6 +4,7 @@
 import { readJson, writeJson } from './storage-server';
 import { adminClient } from './server-security';
 import { khnAddDays, type KhnData, type KhnNote } from './ke-hoach-ngay';
+import { khwDays, khwMonday, khwPlanTarget, type KhwPlan } from './ke-hoach-tuan';
 import type { Shop } from './types';
 
 const path = function(shopId: string, month: string): string { return 'kehoach-ngay/' + encodeURIComponent(shopId) + '/' + month + '.json'; };
@@ -63,13 +64,18 @@ export async function khnLoadData(today: string): Promise<KhnData> {
     });
     if (!data || data.length < 1000) break;
   }
+  const targets = await khnLoadTargets(months);
+  return { shops: shops, reports: reports, plans: targets.plans, kpis: targets.kpis };
+}
+
+// Kế hoạch tháng và KPI của các tháng cần xem
+async function khnLoadTargets(months: string[]): Promise<Pick<KhnData, 'plans' | 'kpis'>> {
+  const db = adminClient();
   const plans = await db.from('monthly_plans').select('*').in('month', months);
   if (plans.error) throw new Error('Đọc kế hoạch tháng thất bại: ' + plans.error.message);
   const kpis = await db.from('monthly_kpis').select('*').in('month', months);
   if (kpis.error) throw new Error('Đọc KPI tháng thất bại: ' + kpis.error.message);
   return {
-    shops: shops,
-    reports: reports,
     plans: (plans.data || []).map(function(r) {
       const overrides = Object.assign({}, r.daily_overrides || {}) as Record<string, number>;
       delete overrides.mkt_sale_double;
@@ -78,4 +84,38 @@ export async function khnLoadData(today: string): Promise<KhnData> {
     }),
     kpis: (kpis.data || []).map(function(r) { return { shopId: r.shop_id, month: r.month, kpiAmount: r.kpi_amount || 0 }; }),
   };
+}
+
+// ----- Kế hoạch tuần: sku-data/kehoach-ngay/<mã shop>/tuan-<YYYY-MM của thứ Hai>.json -----
+
+const weekPath = function(shopId: string, month: string): string { return 'kehoach-ngay/' + encodeURIComponent(shopId) + '/tuan-' + month + '.json'; };
+
+// Tháng chứa thứ Hai của tuần sau, tuần này và các tuần trong 45 ngày trước
+export function khwMonths(today: string): string[] {
+  const week = khwMonday(today);
+  return Array.from(new Set([-42, -21, 0, 7].map(function(n) { return khnAddDays(week, n).slice(0, 7); })));
+}
+
+async function readWeeks(shopId: string, month: string): Promise<KhwPlan[]> {
+  const j = await readJson<{ weeks?: KhwPlan[] }>(weekPath(shopId, month));
+  return (j && j.weeks) || [];
+}
+
+export async function khwPlansOf(shopIds: string[], months: string[]): Promise<KhwPlan[]> {
+  const jobs: Array<Promise<KhwPlan[]>> = [];
+  shopIds.forEach(function(s) { months.forEach(function(m) { jobs.push(readWeeks(s, m)); }); });
+  return (await Promise.all(jobs)).reduce(function(a, l) { return a.concat(l); }, [] as KhwPlan[]);
+}
+
+// Đọc bản mới nhất -> áp thay đổi -> ghi lại. Hàm fn ném lỗi thì không ghi gì.
+export async function khwMutate(shopId: string, weekStart: string, fn: (list: KhwPlan[]) => KhwPlan[]): Promise<void> {
+  const month = weekStart.slice(0, 7);
+  const next = fn(await readWeeks(shopId, month));
+  await writeJson(weekPath(shopId, month), { weeks: next });
+}
+
+// Chỉ tiêu tuần theo kế hoạch tháng, máy chủ tự tính để người nộp không sửa được
+export async function khwServerTarget(shop: Shop, weekStart: string): Promise<number> {
+  const months = Array.from(new Set(khwDays(weekStart).map(function(d) { return d.slice(0, 7); })));
+  return khwPlanTarget(shop, weekStart, await khnLoadTargets(months));
 }

@@ -10,6 +10,7 @@ import type { KhPlan } from './ke-hoach-tiktok';
 import type { SkData } from './sokho';
 import type { CbReport } from './canhbao';
 import type { KhnNote } from './ke-hoach-ngay';
+import { khwApply, type KhwAction, type KhwActor, type KhwPlan } from './ke-hoach-tuan';
 
 function db() {
   if (!supabase) throw new Error('Supabase not configured');
@@ -1115,4 +1116,22 @@ export async function dbSetKhnDone(shopId: string, date: string, done: boolean):
 }
 export async function dbKhnRemind(send: boolean): Promise<{ text: string; sent: boolean }> {
   return await postApi('/api/ke-hoach-ngay/remind', 'remind', { send: send }) as { text: string; sent: boolean };
+}
+
+// Kế hoạch tuần. Máy chủ lấy người thao tác từ phiên đăng nhập; actor chỉ dùng cho chế độ dữ liệu mẫu.
+const KHW_DEMO_KEY = 'amb_demo_khw';
+function khwDemoRead(): KhwPlan[] {
+  try { return JSON.parse(localStorage.getItem(KHW_DEMO_KEY) || '[]') as KhwPlan[]; } catch { return []; }
+}
+export async function dbGetKhwPlans(): Promise<KhwPlan[]> {
+  if (!supabase) return khwDemoRead();
+  return (await callApi<{ weeks: KhwPlan[] }>('/api/ke-hoach-ngay/week')).weeks || [];
+}
+export async function dbKhwAction(action: KhwAction, actor: KhwActor): Promise<KhwPlan[]> {
+  if (!supabase) {
+    const next = khwApply(khwDemoRead(), action, actor, new Date());
+    try { localStorage.setItem(KHW_DEMO_KEY, JSON.stringify(next)); } catch { /* không lưu được */ }
+    return next;
+  }
+  return (await postApi('/api/ke-hoach-ngay/week', action.type, action) as { weeks: KhwPlan[] }).weeks;
 }

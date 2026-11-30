@@ -177,7 +177,7 @@ export function khnCheck(n: { reason: string; detail: string; action: string; du
 }
 
 // Tin Lark buổi sáng. nameOf trả tên (hoặc thẻ nhắc) của những người giữ shop.
-export function khnMessage(data: KhnData, notes: KhnNote[], today: string, start: string, nameOf: (shop: Shop) => string, link: string): string {
+export function khnMessage(data: KhnData, notes: KhnNote[], today: string, start: string, nameOf: (shop: Shop) => string, link: string, extra: string[] = []): string {
   const stats = data.shops.map(function(s) { return khnShopStatus(s, data, notes, today, start); })
     .filter(function(s) { return s.monthTarget > 0; })
     .sort(function(a, b) { return a.shop.name.localeCompare(b.shop.name); });
@@ -211,6 +211,7 @@ export function khnMessage(data: KhnData, notes: KhnNote[], today: string, start
     });
     if (late.length > 15) lines.push('• và ' + (late.length - 15) + ' việc khác');
   }
+  lines.push(...extra);
   lines.push('', 'Làm tại: ' + link);
   return lines.join('\n');
 }

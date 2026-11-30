@@ -3,9 +3,11 @@
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useAppState } from '@/lib/store';
-import { dbKhnRemind, dbSaveKhnNotes, dbSetKhnDone } from '@/lib/db';
-import { KHN_THRESHOLD, khnCheck, khnIsShort, khnMoney, khnReasonLabel, khnShopStatus, khnShortDate, khnToday, type KhnData, type KhnNeed, type KhnShopStatus } from '@/lib/ke-hoach-ngay';
+import { dbKhnRemind, dbKhwAction, dbSaveKhnNotes, dbSetKhnDone } from '@/lib/db';
+import { KHN_THRESHOLD, khnAddDays, khnCheck, khnIsShort, khnMoney, khnReasonLabel, khnShopStatus, khnShortDate, khnToday, type KhnData, type KhnNeed, type KhnShopStatus } from '@/lib/ke-hoach-ngay';
 import { KHN_CHANGED, KHN_FROM, KhnForm, khnEmptyDraft, khnKey, khnToNote, useKhnNotes, type KhnDraft } from '@/components/KhnExplain';
+import { KHW_CHANGED, KHW_FROM, useKhwPlans } from '@/components/KhwWeek';
+import { khwFind, khwLabel, khwMonday, khwOpenTasks, khwState } from '@/lib/ke-hoach-tuan';
 
 const card = 'bg-slate-900 border border-slate-700/50 rounded-xl';
 const errText = function(e: unknown) { return e instanceof Error ? e.message : String(e); };
@@ -19,15 +21,15 @@ export default function TodayPlanPage() {
   const [preview, setPreview] = useState<string | null>(null);
   const [showAll, setShowAll] = useState(false);
   const today = khnToday();
+  const week = khwMonday(today);
+  const weekStore = useKhwPlans(!!currentUser);
 
   const myShops = useMemo(function() { return currentUser ? getUserShops(currentUser.id) : []; }, [currentUser, getUserShops]);
   const data: KhnData = useMemo(function() { return { shops: shops, reports: reports, plans: monthlyPlans, kpis: monthlyKPIs }; }, [shops, reports, monthlyPlans, monthlyKPIs]);
-  const stats = useMemo(function() {
-    const list = myShops.map(function(s) { return khnShopStatus(s, data, notes || [], today, KHN_FROM); });
-    // Shop cần chú ý lên trước: nợ giải trình, rồi chậm tiến độ nhất
-    const pace = function(x: KhnShopStatus) { return x.planToDate > 0 ? x.monthActual / x.planToDate : 1; };
-    return list.sort(function(a, b) { return b.needs.length - a.needs.length || pace(a) - pace(b); });
-  }, [myShops, data, notes, today]);
+  // Shop cần chú ý lên trước: nợ giải trình, rồi chậm tiến độ nhất
+  const pace = function(x: KhnShopStatus) { return x.planToDate > 0 ? x.monthActual / x.planToDate : 1; };
+  const stats = myShops.map(function(s) { return khnShopStatus(s, data, notes || [], today, KHN_FROM); })
+    .sort(function(a, b) { return b.needs.length - a.needs.length || pace(a) - pace(b); });
 
   if (!currentUser) return null;
   const isAdmin = currentUser.role === 'admin';
@@ -42,6 +44,17 @@ export default function TodayPlanPage() {
   const openNotes = (notes || []).filter(function(n) { return !n.doneAt && mineIds.includes(n.shopId); }).sort(function(a, b) { return a.due.localeCompare(b.due); });
   const doneToday = (notes || []).filter(function(n) { return n.doneAt && khnToday(new Date(n.doneAt)) === today && mineIds.includes(n.shopId); });
   const tasks = weeklyActions.filter(function(a) { return a.status !== 'done' && a.deadline && a.deadline <= today && a.deadline >= today.slice(0, 8) + '01' && mineIds.includes(a.shopId); });
+
+  // Việc đã đăng ký trong kế hoạch tuần: của tuần này và việc cũ chưa xong
+  const dueWeek = khwOpenTasks(weekStore.plans || []).filter(function(t) { return t.task.due <= khnAddDays(week, 6) && mineIds.includes(t.shopId); });
+  const toSubmit = !isAdmin && weekStore.plans && week >= KHW_FROM
+    ? myShops.filter(function(s) { const st = khwState(khwFind(weekStore.plans || [], s.id, week), week, new Date()); return st === 'none' || st === 'late' || st === 'returned'; }) : [];
+  const doneWeek = function(shopId: string, weekStart: string, taskId: string) {
+    run(taskId, async function() {
+      weekStore.setPlans(await dbKhwAction({ type: 'task', shopId: shopId, weekStart: weekStart, taskId: taskId, done: true }, { id: currentUser.id, name: currentUser.name, admin: isAdmin }));
+      window.dispatchEvent(new Event(KHW_CHANGED));
+    });
+  };
 
   async function run(label: string, fn: () => Promise<void>) {
     setBusy(label); setFailed('');
@@ -78,9 +91,12 @@ export default function TodayPlanPage() {
         <div className="grid grid-cols-3 gap-2">
           <div className={card + ' p-3'}><p className="text-xs text-gray-500">Cần bán hôm nay</p><p className="text-lg md:text-xl font-bold text-gray-100">{khnMoney(totalToday)}</p></div>
           <div className={card + ' p-3'}><p className="text-xs text-gray-500">Từ đầu tháng so kế hoạch</p><p className={'text-lg md:text-xl font-bold ' + (totalPlan && totalActual < totalPlan * KHN_THRESHOLD ? 'text-red-400' : 'text-emerald-400')}>{totalPlan > 0 ? Math.floor(totalActual / totalPlan * 100) + '%' : '—'}</p></div>
-          <div className={card + ' p-3'}><p className="text-xs text-gray-500">Việc cần làm</p><p className={'text-lg md:text-xl font-bold ' + (needs.length ? 'text-red-400' : 'text-gray-100')}>{notes ? needs.length + openNotes.length + tasks.length : '…'}</p></div>
+          <div className={card + ' p-3'}><p className="text-xs text-gray-500">Việc cần làm</p><p className={'text-lg md:text-xl font-bold ' + (needs.length ? 'text-red-400' : 'text-gray-100')}>{notes ? needs.length + openNotes.length + tasks.length + dueWeek.length + toSubmit.length : '…'}</p></div>
         </div>
       )}
+
+      {weekStore.error && <div role="alert" className="rounded-lg border border-red-500/40 bg-red-500/10 text-red-300 text-sm px-4 py-3">Không tải được kế hoạch tuần: {weekStore.error}. <button className="underline font-semibold" onClick={weekStore.reload}>Thử lại</button></div>}
+      {toSubmit.length > 0 && <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 text-amber-200 text-sm px-4 py-3">Cần nộp kế hoạch tuần {khwLabel(week)}: {toSubmit.map(function(s) { return s.name; }).join(', ')}. <Link href="/ke-hoach/tuan" className="underline font-semibold">Nộp ngay</Link></div>}
 
       {isAdmin && needs.length > 0 && (
         <section className={card + ' p-4'}>
@@ -114,7 +130,7 @@ export default function TodayPlanPage() {
         </section>
       )}
 
-      {(openNotes.length > 0 || tasks.length > 0 || doneToday.length > 0) && (
+      {(openNotes.length > 0 || tasks.length > 0 || doneToday.length > 0 || dueWeek.length > 0) && (
         <section className={card + ' p-4'}>
           <h2 className="text-base font-semibold text-gray-100 mb-2">{!isAdmin && needs.length ? '2. ' : ''}Việc đang làm</h2>
           <ul className="divide-y divide-slate-700/50">
@@ -129,6 +145,17 @@ export default function TodayPlanPage() {
                   <div className="min-w-0">
                     <p className={'text-sm break-words ' + (n.doneAt ? 'text-gray-500 line-through' : 'text-gray-100')}>{n.action}</p>
                     <p className="text-xs text-gray-500">{shopName(n.shopId)} · hụt ngày {khnShortDate(n.date)}: {khnReasonLabel(n.reason)} · <span className={late ? 'text-red-400 font-semibold' : ''}>{late ? 'quá hạn ' : 'hạn '}{khnShortDate(n.due)}</span>{isAdmin ? ' · ' + n.byName : ''}</p>
+                  </div>
+                </li>
+              );
+            })}
+            {dueWeek.map(function(t) {
+              return (
+                <li key={t.task.id + t.shopId} className="py-2 flex items-start gap-3">
+                  <button disabled={!!busy} onClick={function() { doneWeek(t.shopId, t.weekStart, t.task.id); }} className="shrink-0 px-3 py-1.5 rounded-lg text-xs font-semibold border border-slate-600 text-gray-200 hover:bg-slate-800 disabled:opacity-40">Báo xong</button>
+                  <div className="min-w-0">
+                    <p className="text-sm text-gray-100 break-words">{t.task.title}</p>
+                    <p className="text-xs text-gray-500">{shopName(t.shopId)} · việc đăng ký tuần · <span className={t.task.due < today ? 'text-red-400 font-semibold' : ''}>{t.task.due < today ? 'quá hạn ' : 'hạn '}{khnShortDate(t.task.due)}</span></p>
                   </div>
                 </li>
               );

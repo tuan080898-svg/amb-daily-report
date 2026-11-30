@@ -2,8 +2,10 @@ import crypto from 'crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { adminClient, sessionUser } from '@/lib/server-security';
 import { igLarkIds } from '@/lib/integrity-server';
-import { khnLoadData, khnMonths, khnNotesOf, khnUsers } from '@/lib/ke-hoach-ngay-server';
-import { KHN_START, khnMessage, khnToday } from '@/lib/ke-hoach-ngay';
+import { khnLoadData, khnMonths, khnNotesOf, khnUsers, khwMonths, khwPlansOf } from '@/lib/ke-hoach-ngay-server';
+import { KHW_START, khwMessageLines } from '@/lib/ke-hoach-tuan';
+import { KHN_START, khnMessage, khnShopStatus, khnToday } from '@/lib/ke-hoach-ngay';
+import type { Shop } from '@/lib/types';
 
 // Tin Lark kế hoạch ngày mỗi sáng.
 //  GET  : lịch tự động (xem supabase-kehoach-cron.sql), header "Authorization: Bearer <khóa lịch hoặc CRON_SECRET>".
@@ -41,7 +43,8 @@ async function compose(origin: string, tagged: boolean): Promise<string> {
   const notes = await khnNotesOf(data.shops.map(function(s) { return s.id; }), khnMonths(today));
   const host = process.env.VERCEL_PROJECT_PRODUCTION_URL;
   const link = (host ? 'https://' + host : origin) + '/ke-hoach';
-  return khnMessage(data, notes, today, KHN_START, function(shop) {
+  const weeks = await khwPlansOf(data.shops.map(function(s) { return s.id; }), khwMonths(today));
+  const nameOf = function(shop: Shop) {
     const names = shop.assignedTo.map(function(id) {
       const u = users.find(function(x) { return x.id === id; });
       if (!u) return '';
@@ -49,7 +52,10 @@ async function compose(origin: string, tagged: boolean): Promise<string> {
       return ids[id] ? '<at user_id="' + ids[id].replace(/[^\w-]/g, '') + '">' + name + '</at>' : name;
     }).filter(Boolean);
     return names.length ? names.join(', ') : 'CHƯA CÓ NGƯỜI GIỮ';
-  }, link);
+  };
+  // Chỉ nhắc kế hoạch tuần cho shop đang có chỉ tiêu
+  const active = data.shops.filter(function(s) { return khnShopStatus(s, data, notes, today, KHN_START).monthTarget > 0; });
+  return khnMessage(data, notes, today, KHN_START, nameOf, link, khwMessageLines(active, weeks, today, KHW_START, new Date(), nameOf));
 }
 
 function larkReady(): boolean {

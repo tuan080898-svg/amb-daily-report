@@ -53,6 +53,8 @@ function getPageTitle(pathname: string): string {
     '/dashboard': 'Dashboard',
     '/ke-hoach': 'Hôm nay',
     '/ke-hoach/thang': 'Kế hoạch tháng',
+    '/ke-hoach/tuan': 'Kế hoạch tuần mới',
+    '/ke-hoach/doi': 'Bảng đội',
     '/reports': 'Nhập báo cáo',
     '/reports/history': 'Lịch sử',
     '/reports/sku': 'SP bán chạy',
