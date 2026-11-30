@@ -7,6 +7,7 @@ import Sidebar, { MobileBottomNav } from './Sidebar';
 import AiChat from './AiChat';
 import UpdateNotice from './UpdateNotice';
 import IntegrityAlert from './IntegrityAlert';
+import KhnAlert from './KhnAlert';
 import { canAccessPath, homeFor } from '@/lib/roles';
 
 export default function AuthLayout({ children }: { children: React.ReactNode }) {
@@ -36,6 +37,7 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
         </div>
         <div className="pb-16 md:pb-0">
           <IntegrityAlert />
+          <KhnAlert />
           {children}
         </div>
       </main>
@@ -49,6 +51,7 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
 function getPageTitle(pathname: string): string {
   const map: Record<string, string> = {
     '/dashboard': 'Dashboard',
+    '/ke-hoach': 'Hôm nay',
     '/reports': 'Nhập báo cáo',
     '/reports/history': 'Lịch sử',
     '/reports/sku': 'SP bán chạy',

@@ -2,13 +2,16 @@
 
 import { useState, useMemo, useRef } from 'react';
 import { useAppState } from '@/lib/store';
-import { toDateString, getDailyTarget, getTargetForDate, getDayType, formatCurrency, formatPercent } from '@/lib/utils';
+import { toDateString, formatCurrency, formatPercent } from '@/lib/utils';
 import { DailyReport, Shop, PnlImport, PnlDailyData } from '@/lib/types';
 import * as XLSX from 'xlsx';
 import { aggregateProducts } from '@/lib/sku';
 import type { Warehouse } from '@/lib/inventory';
 import { IS_SUPABASE_CONFIGURED } from '@/lib/supabase';
 import { learnShopeeFromRowSets } from '@/lib/pxk-learn';
+import { dbSaveKhnNotes } from '@/lib/db';
+import { khnCheck, khnNeeds, khnTarget, khnToday } from '@/lib/ke-hoach-ngay';
+import { KHN_CHANGED, KHN_FROM, KhnForm, khnEmptyDraft, khnKey, khnToNote, useKhnNotes, type KhnDraft } from '@/components/KhnExplain';
 
 export default function ReportFormPage() {
   return (
@@ -113,6 +116,22 @@ function FileUploadForm() {
   const [collectedDailyProvince, setCollectedDailyProvince] = useState<Record<string, Record<string, { revenue: number; orders: Set<string> }>>>({});
   const [collectedProductProvince, setCollectedProductProvince] = useState<Record<string, { revenue: number; orders: Set<string> }>>({});
   const [collectedDailyProductProvince, setCollectedDailyProductProvince] = useState<Record<string, Record<string, { revenue: number; orders: Set<string> }>>>({});
+
+  // Nhân viên phải giải trình ngày hụt số trước khi nộp báo cáo (admin được miễn)
+  const mustExplain = currentUser?.role === 'employee';
+  const khn = useKhnNotes(mustExplain);
+  const [khnDrafts, setKhnDrafts] = useState<Record<string, KhnDraft>>({});
+  const [khnError, setKhnError] = useState('');
+  const today = khnToday();
+  const khnPending = useMemo(function() {
+    if (!mustExplain) return [];
+    const rows = parsedRows.filter(function(r) { return !r.error; })
+      .map(function(r) { return { shopId: r.shopId, date: r.date, target: r.targetRevenue, actual: r.actualRevenue }; });
+    return khnNeeds(rows, khn.notes || [], today, KHN_FROM);
+  }, [mustExplain, parsedRows, khn.notes, today]);
+  const khnDraftOf = function(k: string) { return khnDrafts[k] || khnEmptyDraft(today); };
+  // Chưa đọc được giải trình cũ thì chưa biết còn thiếu gì: chờ tải xong mới cho nộp
+  const khnBlocked = mustExplain && parsedRows.length > 0 && (!khn.notes || khnPending.some(function(n) { return !!khnCheck(khnDraftOf(khnKey(n)), today); }));
 
   const cogsMap = useMemo(function() {
     var m = new Map<string, number>();
@@ -401,23 +420,8 @@ function FileUploadForm() {
     return Array.from(dailyMap.values()).sort(function(a, b) { return a.date.localeCompare(b.date); });
   }
 
-  function calcDailyTarget(dateStr: string, shopId: string, shop: Shop): number {
-    const monthKey = dateStr.slice(0, 7);
-    const plan = monthlyPlans.find(function(p) { return p.shopId === shopId && p.month === monthKey; });
-    if (plan) return getTargetForDate(dateStr, plan);
-
-    const kpi = monthlyKPIs.find(function(k) { return k.shopId === shopId && k.month === monthKey; });
-    const monthlyTarget = kpi ? kpi.kpiAmount : shop.defaultMonthlyTarget;
-
-    const [yearStr, monthStr] = monthKey.split('-');
-    const year = parseInt(yearStr);
-    const month = parseInt(monthStr);
-    const baseDaily = getDailyTarget(monthlyTarget, year, month);
-
-    const dayType = getDayType(dateStr);
-    if (dayType === 'sale_double') return Math.round(baseDaily * 3);
-    if (dayType === 'sale_fixed') return Math.round(baseDaily * 2);
-    return baseDaily;
+  function calcDailyTarget(dateStr: string, shop: Shop): number {
+    return khnTarget(dateStr, shop, monthlyPlans, monthlyKPIs);
   }
 
   function resolveMktMap(costMap: Record<string, number>, orderDates: string[]): Record<string, number> {
@@ -439,7 +443,7 @@ function FileUploadForm() {
     const effectiveMkt = resolveMktMap(costMap, aggs.map(function(a) { return a.date; }));
 
     return aggs.map(function(agg) {
-      const target = calcDailyTarget(agg.date, shopId, shop);
+      const target = calcDailyTarget(agg.date, shop);
       const adCost = effectiveMkt[agg.date] || 0;
 
       return {
@@ -796,9 +800,23 @@ function FileUploadForm() {
     };
   }
 
-  function handleImport() {
-    if (!currentUser) return;
+  async function handleImport() {
+    if (!currentUser || khnBlocked) return;
     setImporting(true);
+    setKhnError('');
+
+    // Lưu giải trình trước; lưu không được thì không nộp báo cáo
+    if (khnPending.length > 0) {
+      try {
+        khn.setNotes(await dbSaveKhnNotes(khnPending.map(function(n) { return khnToNote(n, khnDraftOf(khnKey(n)), currentUser); })));
+        window.dispatchEvent(new Event(KHN_CHANGED));
+        setKhnDrafts({});
+      } catch (e) {
+        setKhnError('Chưa nộp được báo cáo vì không lưu được giải trình: ' + (e instanceof Error ? e.message : String(e)));
+        setImporting(false);
+        return;
+      }
+    }
 
     const validRows = parsedRows.filter(function(r) { return !r.error; });
     let added = 0;
@@ -1293,6 +1311,28 @@ function FileUploadForm() {
         </div>
       )}
 
+      {/* Giải trình ngày hụt số: phải điền đủ mới nộp được */}
+      {mustExplain && parsedRows.length > 0 && (khnPending.length > 0 || !khn.notes || khnError) && (
+        <div className="bg-slate-900 border border-red-500/40 rounded-xl p-5 space-y-3">
+          {!khn.notes ? (
+            <p className="text-sm text-amber-400" role="status">
+              {khn.error ? 'Không tải được giải trình: ' + khn.error + '. ' : 'Đang kiểm tra giải trình...'}
+              {khn.error && <button className="underline font-semibold" onClick={khn.reload}>Thử lại</button>}
+            </p>
+          ) : khnPending.length > 0 && (
+            <>
+              <p className="font-medium text-red-400">Có {khnPending.length} ngày hụt số. Giải trình đủ thì mới nộp được báo cáo.</p>
+              {khnPending.map(function(n) {
+                const s = shops.find(function(x) { return x.id === n.shopId; });
+                return <KhnForm key={khnKey(n)} need={n} shopName={s?.name || n.shopId} today={today} draft={khnDraftOf(khnKey(n))}
+                  onChange={function(d) { setKhnDrafts(function(old) { return Object.assign({}, old, { [khnKey(n)]: d }); }); }} />;
+              })}
+            </>
+          )}
+          {khnError && <p className="text-sm text-red-400" role="alert">{khnError}</p>}
+        </div>
+      )}
+
       {/* Step 4: Preview table */}
       {parsedRows.length > 0 && (
         <div className="bg-slate-900 border border-slate-700/50 rounded-xl overflow-hidden">
@@ -1311,7 +1351,8 @@ function FileUploadForm() {
             </div>
             <button
               onClick={handleImport}
-              disabled={validCount === 0 || importing}
+              disabled={validCount === 0 || importing || khnBlocked}
+              title={khnBlocked ? 'Điền đủ giải trình ngày hụt số ở phía trên' : undefined}
               className="px-5 py-2.5 bg-blue-600 text-white rounded-lg text-sm font-semibold hover:bg-blue-500 transition-colors disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-2"
             >
               {importing ? (

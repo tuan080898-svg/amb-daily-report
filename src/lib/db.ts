@@ -9,6 +9,7 @@ import type { TdAdj, TdSnap } from './doichieu-tudong';
 import type { KhPlan } from './ke-hoach-tiktok';
 import type { SkData } from './sokho';
 import type { CbReport } from './canhbao';
+import type { KhnNote } from './ke-hoach-ngay';
 
 function db() {
   if (!supabase) throw new Error('Supabase not configured');
@@ -1067,4 +1068,37 @@ export async function dbIntegrityAction(action: string, payload: unknown): Promi
 
 export async function dbIntegrityRemind(send: boolean): Promise<{ text: string; sent: boolean }> {
   return callApi<{ text: string; sent: boolean }>('/api/integrity/remind', { method: 'POST', body: JSON.stringify({ send: send }) });
+}
+
+// ==================== Kế hoạch ngày: giải trình ngày hụt số ====================
+// Chế độ dữ liệu mẫu (không có Supabase) lưu tạm trên trình duyệt để chạy thử.
+
+const KHN_DEMO_KEY = 'amb_demo_khn';
+
+function khnDemoRead(): KhnNote[] {
+  try { return JSON.parse(localStorage.getItem(KHN_DEMO_KEY) || '[]') as KhnNote[]; } catch { return []; }
+}
+function khnDemoWrite(list: KhnNote[]): KhnNote[] {
+  try { localStorage.setItem(KHN_DEMO_KEY, JSON.stringify(list)); } catch { /* không lưu được */ }
+  return list;
+}
+
+export async function dbGetKhnNotes(): Promise<KhnNote[]> {
+  if (!supabase) return khnDemoRead();
+  return (await callApi<{ notes: KhnNote[] }>('/api/ke-hoach-ngay')).notes || [];
+}
+export async function dbSaveKhnNotes(notes: KhnNote[]): Promise<KhnNote[]> {
+  if (!supabase) {
+    return khnDemoWrite(khnDemoRead().filter(function(o) { return !notes.some(function(n) { return n.shopId === o.shopId && n.date === o.date; }); }).concat(notes));
+  }
+  return (await postApi('/api/ke-hoach-ngay', 'explain', notes) as { notes: KhnNote[] }).notes;
+}
+export async function dbSetKhnDone(shopId: string, date: string, done: boolean): Promise<KhnNote[]> {
+  if (!supabase) {
+    return khnDemoWrite(khnDemoRead().map(function(n) { return n.shopId === shopId && n.date === date ? Object.assign({}, n, { doneAt: done ? new Date().toISOString() : undefined }) : n; }));
+  }
+  return (await postApi('/api/ke-hoach-ngay', 'done', { shopId: shopId, date: date, done: done }) as { notes: KhnNote[] }).notes;
+}
+export async function dbKhnRemind(send: boolean): Promise<{ text: string; sent: boolean }> {
+  return await postApi('/api/ke-hoach-ngay/remind', 'remind', { send: send }) as { text: string; sent: boolean };
 }
