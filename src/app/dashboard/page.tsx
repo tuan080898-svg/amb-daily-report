@@ -6,6 +6,7 @@ import { calculateMetrics, formatCurrency, formatPercent, getAlertBg, getAlertDo
 import { Channel, Region, AlertColor } from '@/lib/types';
 import { loadInventory, getReorderAlerts, WAREHOUSE_LABELS, type InventoryData } from '@/lib/inventory';
 import { aggregateProducts } from '@/lib/sku';
+import ProductTrendAlert from '@/components/ProductTrendAlert';
 import dynamic from 'next/dynamic';
 
 const MonthlyCharts = dynamic(() => import('@/components/MonthlyCharts'), { ssr: false });
@@ -539,6 +540,8 @@ export default function DashboardPage() {
           </div>
         </div>
       )}
+
+      <ProductTrendAlert shops={filteredShops} />
 
       {/* Product scoreboard */}
       {productScoreboard && (productScoreboard.top3.length > 0 || productScoreboard.bottom3.length > 0) && (

@@ -1,6 +1,8 @@
 'use client';
 
-import { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo, useEffect, Suspense } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
+import ProductTrendView from '@/components/ProductTrendView';
 import { useAppState } from '@/lib/store';
 import { isManagerRole } from '@/lib/roles';
 import { toDateString, formatCurrency } from '@/lib/utils';
@@ -20,6 +22,39 @@ function getMonthEnd(d: Date): string {
 }
 
 export default function AnalyticsPage() {
+  return (
+    <Suspense fallback={null}>
+      <AnalyticsTabs />
+    </Suspense>
+  );
+}
+
+// Trang Phân tích gồm 2 thẻ; thẻ đang mở ghi trên địa chỉ (?tab=bien-dong) để mở thẳng từ Tổng quan
+function AnalyticsTabs() {
+  const router = useRouter();
+  const tab = useSearchParams().get('tab') === 'bien-dong' ? 'bien-dong' : 'chi-tiet';
+  return (
+    <>
+      <div className="max-w-5xl mx-auto px-6 pt-4">
+        <div role="tablist" className="flex gap-1 border-b border-slate-700/50">
+          {([['chi-tiet', 'Phân tích chi tiết'], ['bien-dong', 'Biến động sản phẩm']] as const).map(function(item) {
+            const active = tab === item[0];
+            return (
+              <button key={item[0]} type="button" role="tab" aria-selected={active}
+                onClick={function() { router.replace(item[0] === 'bien-dong' ? '/reports/analytics?tab=bien-dong' : '/reports/analytics', { scroll: false }); }}
+                className={'px-4 py-2 text-sm border-b-2 -mb-px transition-colors ' + (active ? 'border-blue-500 text-blue-400 font-medium' : 'border-transparent text-gray-400 hover:text-gray-200')}>
+                {item[1]}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+      {tab === 'bien-dong' ? <ProductTrendView /> : <DetailView />}
+    </>
+  );
+}
+
+function DetailView() {
   const { currentUser, shops, analyticsImports, deleteAnalytics, getUserShops } = useAppState();
   const userShops = useMemo(function() {
     if (!currentUser) return [];
