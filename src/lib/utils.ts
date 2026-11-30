@@ -108,7 +108,9 @@ export function getTargetForDate(dateStr: string, plan: MonthlyPlan): number {
 
 export function getMktForDate(dateStr: string, plan: MonthlyPlan): number {
   const dt = getDayType(dateStr);
-  return dt === 'regular' ? plan.regularDayMkt : plan.saleDayMkt;
+  if (dt === 'sale_double') return plan.saleDoubleDayMkt ?? plan.saleDayMkt;
+  if (dt === 'sale_fixed') return plan.saleFixedDayMkt ?? plan.saleDayMkt;
+  return plan.regularDayMkt;
 }
 
 export function getDayCounts(year: number, month: number): { regular: number; saleDouble: number; saleFixed: number; total: number } {
@@ -126,7 +128,9 @@ export function calcPlanTotal(year: number, month: number, plan: MonthlyPlan): n
 
 export function calcMktTotal(year: number, month: number, plan: MonthlyPlan): number {
   const c = getDayCounts(year, month);
-  return (c.regular * plan.regularDayMkt) + ((c.saleDouble + c.saleFixed) * plan.saleDayMkt);
+  return (c.regular * plan.regularDayMkt)
+    + (c.saleDouble * (plan.saleDoubleDayMkt ?? plan.saleDayMkt))
+    + (c.saleFixed * (plan.saleFixedDayMkt ?? plan.saleDayMkt));
 }
 
 export function getAlertBg(color: AlertColor): string {

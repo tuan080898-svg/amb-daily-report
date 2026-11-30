@@ -52,6 +52,7 @@ function getPageTitle(pathname: string): string {
   const map: Record<string, string> = {
     '/dashboard': 'Dashboard',
     '/ke-hoach': 'Hôm nay',
+    '/ke-hoach/thang': 'Kế hoạch tháng',
     '/reports': 'Nhập báo cáo',
     '/reports/history': 'Lịch sử',
     '/reports/sku': 'SP bán chạy',

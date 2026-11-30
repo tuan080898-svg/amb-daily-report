@@ -196,20 +196,30 @@ export async function dbUpdateKPI(kpi: MonthlyKPI): Promise<void> {
 
 // ==================== Plans ====================
 
+// Quảng cáo riêng cho từng loại ngày sale được lưu chung cột daily_overrides (khóa không trùng ngày nào)
+const MKT_DOUBLE_KEY = 'mkt_sale_double';
+const MKT_FIXED_KEY = 'mkt_sale_fixed';
+
 export async function dbGetPlans(): Promise<MonthlyPlan[]> {
   const { data } = await db().from('monthly_plans').select('*');
   if (!data) return [];
-  return data.map(r => ({
-    shopId: r.shop_id,
-    month: r.month,
-    regularDayTarget: r.regular_day_target || 0,
-    saleDoubleDayTarget: r.sale_double_day_target || 0,
-    saleFixedDayTarget: r.sale_fixed_day_target || 0,
-    totalMktBudget: r.total_mkt_budget || 0,
-    regularDayMkt: r.regular_day_mkt || 0,
-    saleDayMkt: r.sale_day_mkt || 0,
-    dailyOverrides: (r.daily_overrides as Record<string, number>) || {},
-  }));
+  return data.map(r => {
+    const { [MKT_DOUBLE_KEY]: saleDoubleDayMkt, [MKT_FIXED_KEY]: saleFixedDayMkt, ...dailyOverrides } =
+      (r.daily_overrides || {}) as Record<string, number>;
+    return {
+      shopId: r.shop_id,
+      month: r.month,
+      regularDayTarget: r.regular_day_target || 0,
+      saleDoubleDayTarget: r.sale_double_day_target || 0,
+      saleFixedDayTarget: r.sale_fixed_day_target || 0,
+      totalMktBudget: r.total_mkt_budget || 0,
+      regularDayMkt: r.regular_day_mkt || 0,
+      saleDayMkt: r.sale_day_mkt || 0,
+      saleDoubleDayMkt,
+      saleFixedDayMkt,
+      dailyOverrides,
+    };
+  });
 }
 
 export async function dbUpdatePlan(plan: MonthlyPlan): Promise<void> {
@@ -222,7 +232,11 @@ export async function dbUpdatePlan(plan: MonthlyPlan): Promise<void> {
     total_mkt_budget: plan.totalMktBudget,
     regular_day_mkt: plan.regularDayMkt,
     sale_day_mkt: plan.saleDayMkt,
-    daily_overrides: plan.dailyOverrides,
+    daily_overrides: {
+      ...plan.dailyOverrides,
+      ...(plan.saleDoubleDayMkt !== undefined ? { [MKT_DOUBLE_KEY]: plan.saleDoubleDayMkt } : {}),
+      ...(plan.saleFixedDayMkt !== undefined ? { [MKT_FIXED_KEY]: plan.saleFixedDayMkt } : {}),
+    },
   }, { onConflict: 'shop_id,month' });
   if (error) throw new Error('Cập nhật kế hoạch thất bại: ' + error.message);
 }

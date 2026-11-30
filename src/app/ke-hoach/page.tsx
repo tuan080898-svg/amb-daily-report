@@ -31,6 +31,7 @@ export default function TodayPlanPage() {
 
   if (!currentUser) return null;
   const isAdmin = currentUser.role === 'admin';
+  const noPlan = shops.filter(function(s) { return !monthlyPlans.some(function(p) { return p.shopId === s.id && p.month === today.slice(0, 7); }); }).length;
   const shopName = function(id: string) { const s = shops.find(function(x) { return x.id === id; }); return s ? s.name + ' (' + s.channel + ')' : id; };
   const owners = function(ids: string[]) { return ids.map(function(id) { return users.find(function(u) { return u.id === id; })?.name; }).filter(Boolean).join(', ') || 'chưa có người giữ'; };
 
@@ -69,6 +70,7 @@ export default function TodayPlanPage() {
       </div>
 
       {error && <div role="alert" className="rounded-lg border border-red-500/40 bg-red-500/10 text-red-300 text-sm px-4 py-3">Không tải được giải trình: {error}. <button className="underline font-semibold" onClick={reload}>Thử lại</button></div>}
+      {isAdmin && noPlan > 0 && <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 text-amber-200 text-sm px-4 py-3">{noPlan} shop chưa có kế hoạch tháng {Number(today.slice(5, 7))}, đang tính tạm theo KPI. <Link href="/ke-hoach/thang" className="underline font-semibold">Lập kế hoạch</Link></div>}
       {failed && <div role="alert" className="rounded-lg border border-red-500/40 bg-red-500/10 text-red-300 text-sm px-4 py-3">{failed}</div>}
       {!myShops.length && <div className={card + ' p-5 text-sm text-gray-400'}>Bạn chưa được giao shop nào. Nhờ admin gán shop ở trang Quản trị &gt; Shop.</div>}
 

@@ -54,7 +54,9 @@ export interface MonthlyPlan {
   saleFixedDayTarget: number;
   totalMktBudget: number;
   regularDayMkt: number;
-  saleDayMkt: number;
+  saleDayMkt: number; // trung bình các ngày sale (kế hoạch cũ chỉ có số này)
+  saleDoubleDayMkt?: number;
+  saleFixedDayMkt?: number;
   dailyOverrides: Record<string, number>;
 }
 

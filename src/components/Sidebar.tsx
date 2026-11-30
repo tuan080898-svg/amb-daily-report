@@ -34,6 +34,7 @@ const NAV_GROUPS: NavGroup[] = [
     icon: '🎯',
     items: [
       { href: '/ke-hoach', label: 'Hôm nay', icon: '🎯', roles: ['admin', 'employee'] },
+      { href: '/ke-hoach/thang', label: 'Tháng', icon: '🗓️', roles: ['admin'] },
     ],
   },
   {
@@ -126,6 +127,7 @@ const WAREHOUSE_TABS = [
 
 function isItemActive(pathname: string, href: string): boolean {
   if (href === '/reports') return pathname === '/reports';
+  if (href === '/ke-hoach') return pathname === '/ke-hoach' || (pathname.startsWith('/ke-hoach/') && !pathname.startsWith('/ke-hoach/thang'));
   if (href === '/cskh') return pathname === '/cskh';
   return pathname === href || pathname.startsWith(href + '/');
 }
