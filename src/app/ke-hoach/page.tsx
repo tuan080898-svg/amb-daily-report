@@ -13,7 +13,7 @@ const card = 'bg-slate-900 border border-slate-700/50 rounded-xl';
 const errText = function(e: unknown) { return e instanceof Error ? e.message : String(e); };
 
 export default function TodayPlanPage() {
-  const { currentUser, shops, reports, monthlyPlans, monthlyKPIs, users, weeklyActions, updateWeeklyAction, getUserShops } = useAppState();
+  const { currentUser, shops, reports, monthlyPlans, monthlyKPIs, users, getUserShops } = useAppState();
   const { notes, setNotes, error, reload } = useKhnNotes(!!currentUser);
   const [drafts, setDrafts] = useState<Record<string, KhnDraft>>({});
   const [busy, setBusy] = useState('');
@@ -43,7 +43,6 @@ export default function TodayPlanPage() {
   const mineIds = myShops.map(function(s) { return s.id; });
   const openNotes = (notes || []).filter(function(n) { return !n.doneAt && mineIds.includes(n.shopId); }).sort(function(a, b) { return a.due.localeCompare(b.due); });
   const doneToday = (notes || []).filter(function(n) { return n.doneAt && khnToday(new Date(n.doneAt)) === today && mineIds.includes(n.shopId); });
-  const tasks = weeklyActions.filter(function(a) { return a.status !== 'done' && a.deadline && a.deadline <= today && a.deadline >= today.slice(0, 8) + '01' && mineIds.includes(a.shopId); });
 
   // Việc đã đăng ký trong kế hoạch tuần: của tuần này và việc cũ chưa xong
   const dueWeek = khwOpenTasks(weekStore.plans || []).filter(function(t) { return t.task.due <= khnAddDays(week, 6) && mineIds.includes(t.shopId); });
@@ -91,7 +90,7 @@ export default function TodayPlanPage() {
         <div className="grid grid-cols-3 gap-2">
           <div className={card + ' p-3'}><p className="text-xs text-gray-500">Cần bán hôm nay</p><p className="text-lg md:text-xl font-bold text-gray-100">{khnMoney(totalToday)}</p></div>
           <div className={card + ' p-3'}><p className="text-xs text-gray-500">Từ đầu tháng so kế hoạch</p><p className={'text-lg md:text-xl font-bold ' + (totalPlan && totalActual < totalPlan * KHN_THRESHOLD ? 'text-red-400' : 'text-emerald-400')}>{totalPlan > 0 ? Math.floor(totalActual / totalPlan * 100) + '%' : '—'}</p></div>
-          <div className={card + ' p-3'}><p className="text-xs text-gray-500">Việc cần làm</p><p className={'text-lg md:text-xl font-bold ' + (needs.length ? 'text-red-400' : 'text-gray-100')}>{notes ? needs.length + openNotes.length + tasks.length + dueWeek.length + toSubmit.length : '…'}</p></div>
+          <div className={card + ' p-3'}><p className="text-xs text-gray-500">Việc cần làm</p><p className={'text-lg md:text-xl font-bold ' + (needs.length ? 'text-red-400' : 'text-gray-100')}>{notes ? needs.length + openNotes.length + dueWeek.length + toSubmit.length : '…'}</p></div>
         </div>
       )}
 
@@ -130,7 +129,7 @@ export default function TodayPlanPage() {
         </section>
       )}
 
-      {(openNotes.length > 0 || tasks.length > 0 || doneToday.length > 0 || dueWeek.length > 0) && (
+      {(openNotes.length > 0 || doneToday.length > 0 || dueWeek.length > 0) && (
         <section className={card + ' p-4'}>
           <h2 className="text-base font-semibold text-gray-100 mb-2">{!isAdmin && needs.length ? '2. ' : ''}Việc đang làm</h2>
           <ul className="divide-y divide-slate-700/50">
@@ -156,17 +155,6 @@ export default function TodayPlanPage() {
                   <div className="min-w-0">
                     <p className="text-sm text-gray-100 break-words">{t.task.title}</p>
                     <p className="text-xs text-gray-500">{shopName(t.shopId)} · việc đăng ký tuần · <span className={t.task.due < today ? 'text-red-400 font-semibold' : ''}>{t.task.due < today ? 'quá hạn ' : 'hạn '}{khnShortDate(t.task.due)}</span></p>
-                  </div>
-                </li>
-              );
-            })}
-            {tasks.map(function(a) {
-              return (
-                <li key={a.id} className="py-2 flex items-start gap-3">
-                  <button onClick={function() { updateWeeklyAction(Object.assign({}, a, { status: 'done' as const })); }} className="shrink-0 px-3 py-1.5 rounded-lg text-xs font-semibold border border-slate-600 text-gray-200 hover:bg-slate-800">Báo xong</button>
-                  <div className="min-w-0">
-                    <p className="text-sm text-gray-100 break-words">{a.title}</p>
-                    <p className="text-xs text-gray-500">{shopName(a.shopId)} · kế hoạch tuần · <span className={a.deadline < today ? 'text-red-400 font-semibold' : ''}>{a.deadline < today ? 'quá hạn ' : 'hạn '}{khnShortDate(a.deadline)}</span></p>
                   </div>
                 </li>
               );

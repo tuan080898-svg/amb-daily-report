@@ -56,7 +56,6 @@ const NAV_GROUPS: NavGroup[] = [
       { href: '/reports', label: 'Nhập báo cáo', icon: '📝', roles: ['admin', 'employee'] },
       { href: '/reports/history', label: 'Lịch sử', icon: '📋', roles: ['admin', 'employee', 'manager_hn', 'manager_hcm'] },
       { href: '/reports/sku', label: 'SP bán chạy', icon: '🏆', roles: ['admin', 'employee', 'manager_hn', 'manager_hcm'] },
-      { href: '/reports/weekly', label: 'Kế hoạch tuần', icon: '📅', roles: ['admin', 'employee'] },
       { href: '/reports/analytics', label: 'Phân tích', icon: '📈', roles: ['admin', 'employee', 'manager_hn', 'manager_hcm'] },
     ],
   },

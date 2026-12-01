@@ -26,7 +26,7 @@ function TrendArrow({ current, previous }: { current: number; previous: number }
 }
 
 export default function DashboardPage() {
-  const { currentUser, shops, users, reports, config, getUserShops, monthlyKPIs, weeklyActions, monthlyPlanNotes, skuImports } = useAppState();
+  const { currentUser, shops, users, reports, config, getUserShops, monthlyKPIs, monthlyPlanNotes, skuImports } = useAppState();
   const [dateFrom, setDateFrom] = useState(() => { const d = new Date(); d.setDate(d.getDate() - 1); return toDateString(d); });
   const [dateTo, setDateTo] = useState(() => { const d = new Date(); d.setDate(d.getDate() - 1); return toDateString(d); });
   const [channelFilter, setChannelFilter] = useState<Channel | 'all'>('all');
@@ -173,23 +173,6 @@ export default function DashboardPage() {
     var expectedPct = dayOfMonth / daysInMonth;
     return { month, totalKPI, totalActual, pct, daysRemaining, dayOfMonth, daysInMonth, gap: Math.max(0, gap), avgPerDay, needPerDay, expectedPct, onTrack: pct >= expectedPct };
   }, [filteredShops, monthlyKPIs, reports]);
-
-  // Dashboard task alerts
-  var dashboardTasks = useMemo(function() {
-    if (!currentUser) return { overdue: [] as typeof weeklyActions, todayDue: [] as typeof weeklyActions, upcoming: [] as typeof weeklyActions };
-    var now = new Date();
-    var todayStr = toDateString(now);
-    var threeDays = new Date(now.getTime() + 3 * 24 * 60 * 60 * 1000);
-    var threeDaysStr = toDateString(threeDays);
-    var shopIds = new Set(filteredShops.map(function(s) { return s.id; }));
-    var myTasks = weeklyActions.filter(function(a) { return shopIds.has(a.shopId) && a.status !== 'done' && a.deadline; });
-    var overdue = myTasks.filter(function(a) { return a.deadline < todayStr; });
-    var todayDue = myTasks.filter(function(a) { return a.deadline === todayStr; });
-    var upcoming = myTasks.filter(function(a) { return a.deadline > todayStr && a.deadline <= threeDaysStr; });
-    overdue.sort(function(a, b) { return a.deadline.localeCompare(b.deadline); });
-    upcoming.sort(function(a, b) { return a.deadline.localeCompare(b.deadline); });
-    return { overdue: overdue, todayDue: todayDue, upcoming: upcoming };
-  }, [currentUser, weeklyActions, filteredShops]);
 
   // Product scoreboard
   var productScoreboard = useMemo(function() {
@@ -487,56 +470,6 @@ export default function DashboardPage() {
               </span>
               <span className="text-gray-600 ml-1">(TB {formatCurrency(Math.round(kpiProgress.avgPerDay))})</span>
             </div>
-          </div>
-        </div>
-      )}
-
-      {/* Task alerts on dashboard */}
-      {(dashboardTasks.overdue.length > 0 || dashboardTasks.todayDue.length > 0 || dashboardTasks.upcoming.length > 0) && (
-        <div className="bg-slate-900 border border-slate-700/50 rounded-xl p-4 mb-4 md:mb-6">
-          <div className="flex items-center justify-between mb-3">
-            <div className="flex items-center gap-2">
-              <svg className="w-4 h-4 text-amber-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" /></svg>
-              <h2 className="text-sm font-semibold text-gray-200">Việc cần làm</h2>
-            </div>
-            <a href="/reports/weekly" className="text-[10px] text-blue-400 hover:text-blue-300">Xem kế hoạch tuần →</a>
-          </div>
-          <div className="space-y-1.5">
-            {dashboardTasks.overdue.map(function(t) {
-              var daysLate = Math.floor((new Date().getTime() - new Date(t.deadline).getTime()) / 86400000);
-              var shop = shops.find(function(s) { return s.id === t.shopId; });
-              return (
-                <div key={t.id} className="flex items-center gap-2 px-3 py-2 rounded-lg bg-red-500/5 border border-red-500/20">
-                  <div className="w-2 h-2 rounded-full bg-red-500 shrink-0" />
-                  <span className="text-xs text-gray-200 flex-1 truncate">{t.title}</span>
-                  {shop && <span className="text-[10px] text-gray-600 shrink-0 hidden sm:inline">{shop.name.substring(0, 15)}</span>}
-                  <span className="text-[10px] text-red-400 font-medium shrink-0">Trễ {daysLate}d</span>
-                </div>
-              );
-            })}
-            {dashboardTasks.todayDue.map(function(t) {
-              var shop = shops.find(function(s) { return s.id === t.shopId; });
-              return (
-                <div key={t.id} className="flex items-center gap-2 px-3 py-2 rounded-lg bg-amber-500/5 border border-amber-500/20">
-                  <div className="w-2 h-2 rounded-full bg-amber-500 shrink-0" />
-                  <span className="text-xs text-gray-200 flex-1 truncate">{t.title}</span>
-                  {shop && <span className="text-[10px] text-gray-600 shrink-0 hidden sm:inline">{shop.name.substring(0, 15)}</span>}
-                  <span className="text-[10px] text-amber-400 font-medium shrink-0">Hôm nay</span>
-                </div>
-              );
-            })}
-            {dashboardTasks.upcoming.map(function(t) {
-              var daysLeft = Math.ceil((new Date(t.deadline).getTime() - new Date().getTime()) / 86400000);
-              var shop = shops.find(function(s) { return s.id === t.shopId; });
-              return (
-                <div key={t.id} className="flex items-center gap-2 px-3 py-2 rounded-lg bg-blue-500/5 border border-blue-500/20">
-                  <div className="w-2 h-2 rounded-full bg-blue-500/50 shrink-0" />
-                  <span className="text-xs text-gray-300 flex-1 truncate">{t.title}</span>
-                  {shop && <span className="text-[10px] text-gray-600 shrink-0 hidden sm:inline">{shop.name.substring(0, 15)}</span>}
-                  <span className="text-[10px] text-blue-400 shrink-0">Còn {daysLeft}d</span>
-                </div>
-              );
-            })}
           </div>
         </div>
       )}
