@@ -107,6 +107,9 @@ export function getTargetForDate(dateStr: string, plan: MonthlyPlan): number {
 }
 
 export function getMktForDate(dateStr: string, plan: MonthlyPlan): number {
+  // Ngày chiến dịch riêng có ngân sách riêng, lưu cùng daily_overrides với khóa "mkt:<ngày>"
+  const own = plan.dailyOverrides['mkt:' + dateStr];
+  if (own !== undefined) return own;
   const dt = getDayType(dateStr);
   if (dt === 'sale_double') return plan.saleDoubleDayMkt ?? plan.saleDayMkt;
   if (dt === 'sale_fixed') return plan.saleFixedDayMkt ?? plan.saleDayMkt;

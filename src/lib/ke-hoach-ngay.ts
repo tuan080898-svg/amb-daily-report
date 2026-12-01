@@ -2,7 +2,7 @@
 // Phần tính toán thuần (không phụ thuộc giao diện) dùng chung cho trang web và máy chủ.
 
 import type { DailyReport, MonthlyKPI, MonthlyPlan, Shop } from './types';
-import { getDailyTarget, getDayType, getDaysInMonth, getTargetForDate } from './utils';
+import { getDailyTarget, getDayType, getDaysInMonth, getMktForDate, getTargetForDate } from './utils';
 
 export const KHN_THRESHOLD = 0.9; // đạt dưới 90% chỉ tiêu ngày thì phải giải trình
 export const KHN_WINDOW = 7; // chỉ đòi giải trình trong 7 ngày gần nhất, không dồn nợ cũ
@@ -113,6 +113,7 @@ export function khnReportRow(r: DailyReport, shop: Shop, data: KhnData): KhnNeed
 export interface KhnShopStatus {
   shop: Shop;
   todayTarget: number;
+  todayMkt: number | null; // ngân sách MKT hôm nay; null = shop chưa có kế hoạch tháng
   yesterday: { date: string; target: number; actual: number | null };
   monthTarget: number;
   monthActual: number;
@@ -140,8 +141,9 @@ export function khnShopStatus(shop: Shop, data: KhnData, notes: KhnNote[], today
       else missingDays.push(d);
     }
   }
+  const monthPlan = data.plans.find(function(p) { return p.shopId === shop.id && p.month === month; });
   // Chưa có kế hoạch ngày: chỉ tiêu tháng là KPI tháng, không phải tổng các ngày đã nhân hệ số
-  if (!data.plans.some(function(p) { return p.shopId === shop.id && p.month === month; })) {
+  if (!monthPlan) {
     const kpi = data.kpis.find(function(k) { return k.shopId === shop.id && k.month === month; });
     const total = kpi ? kpi.kpiAmount : shop.defaultMonthlyTarget;
     planToDate = monthTarget > 0 ? Math.round(planToDate * total / monthTarget) : 0;
@@ -155,6 +157,7 @@ export function khnShopStatus(shop: Shop, data: KhnData, notes: KhnNote[], today
   return {
     shop: shop,
     todayTarget: khnTarget(today, shop, data.plans, data.kpis),
+    todayMkt: monthPlan ? getMktForDate(today, monthPlan) : null,
     yesterday: { date: y, target: yr ? khnReportRow(yr, shop, data).target : khnTarget(y, shop, data.plans, data.kpis), actual: yr ? yr.actualRevenue : null },
     monthTarget: monthTarget,
     monthActual: monthActual,

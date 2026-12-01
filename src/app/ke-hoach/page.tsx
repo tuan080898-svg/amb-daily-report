@@ -177,6 +177,7 @@ export default function TodayPlanPage() {
               {s.monthTarget <= 0 ? <p className="text-sm text-amber-400">Chưa có chỉ tiêu tháng này.</p> : (
                 <dl className="text-sm space-y-1">
                   <div className="flex justify-between gap-2"><dt className="text-gray-400">Chỉ tiêu hôm nay</dt><dd className="font-bold text-gray-100">{khnMoney(s.todayTarget)}</dd></div>
+                  <div className="flex justify-between gap-2"><dt className="text-gray-400">Chi phí MKT hôm nay</dt><dd className="font-semibold text-amber-300">{s.todayMkt === null ? 'chưa có kế hoạch' : khnMoney(s.todayMkt)}</dd></div>
                   <div className="flex justify-between gap-2"><dt className="text-gray-400">Hôm qua</dt>
                     <dd className={y.actual === null ? 'text-amber-400' : khnIsShort(y.actual, y.target) ? 'text-red-400' : 'text-emerald-400'}>{y.actual === null ? 'Chưa nộp báo cáo' : khnMoney(y.actual) + ' / ' + khnMoney(y.target)}</dd></div>
                   <div className="flex justify-between gap-2"><dt className="text-gray-400">Tháng này</dt><dd className="text-gray-200">{khnMoney(s.monthActual)} / {khnMoney(s.monthTarget)}</dd></div>

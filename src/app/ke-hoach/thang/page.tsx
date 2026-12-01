@@ -4,15 +4,17 @@ import { useMemo, useState } from 'react';
 import { useAppState } from '@/lib/store';
 import { formatCurrency, getDayType, getTargetForDate } from '@/lib/utils';
 import { khnMoney, khnShortDate, khnToday } from '@/lib/ke-hoach-ngay';
-import { KHT_ADS_CAP, KHT_DOUBLE, KHT_FIXED, khtBase, khtBuildPlan, khtDays, khtHistory, khtPlanTotals, khtShiftMonth, type KhtWeights } from '@/lib/ke-hoach-thang';
+import { KHT_ADS_CAP, KHT_DOUBLE, KHT_FIXED, khtAdsFromPlan, khtBase, khtBuildPlan, khtDays, khtHistory, khtPlanTotals, khtShiftMonth, type KhtWeights } from '@/lib/ke-hoach-thang';
 import Products from './Products';
+import Breakdown from './Breakdown';
 
 const card = 'bg-slate-900 border border-slate-700/50 rounded-xl';
 const field = 'px-3 py-2 border border-slate-600 rounded-lg text-sm bg-slate-800 text-gray-100';
 const digits = function(s: string) { return s.replace(/\D/g, ''); };
 const grouped = function(s: string) { return s ? formatCurrency(Number(s)) : ''; };
 
-interface Edit { target: string; ads: string }
+// ads = % MKT chung; ba ô riêng để trống thì dùng % chung
+interface Edit { target: string; ads: string; adsRegular: string; adsDouble: string; adsFixed: string }
 interface Special { date: string; weight: string }
 
 export default function MonthPlanPage() {
@@ -38,6 +40,7 @@ function MonthForm({ month, setMonth }: { month: string; setMonth: (m: string) =
   const [growth, setGrowth] = useState('10');
   const [recalc, setRecalc] = useState(false);
   const [open, setOpen] = useState('');
+  const [split, setSplit] = useState('');
   const [message, setMessage] = useState('');
 
   const num = function(s: string) { const n = Number(s.replace(',', '.')); return isFinite(n) ? n : NaN; };
@@ -55,23 +58,36 @@ function MonthForm({ month, setMonth }: { month: string; setMonth: (m: string) =
     const h2 = khtHistory(reports, shop.id, prev2);
     const saved = plan ? khtPlanTotals(plan) : null;
     const prevAds = h1.revenue > 0 && h1.ads > 0 ? (h1.ads / h1.revenue * 100).toFixed(1) : '';
-    const initial: Edit = saved
-      ? { target: String(saved.target), ads: saved.target > 0 ? String(Math.round(saved.ads / saved.target * 1000) / 10) : '' }
-      : { target: '', ads: prevAds };
+    const none = { adsRegular: '', adsDouble: '', adsFixed: '' };
+    let initial: Edit = Object.assign({ target: '', ads: prevAds }, none);
+    if (plan && saved) {
+      const t = khtAdsFromPlan(plan);
+      const overall = saved.target > 0 ? Math.round(saved.ads / saved.target * 1000) / 10 : 0;
+      // Ba loại ngày cùng một % thì hiện ở ô chung, khác nhau thì điền sẵn ba ô riêng
+      const same = Math.abs(t.regular - t.double) <= 0.15 && Math.abs(t.regular - t.fixed) <= 0.15;
+      initial = Object.assign({ target: String(saved.target), ads: saved.target > 0 ? String(same ? t.regular : overall) : '' },
+        same ? none : { adsRegular: String(t.regular), adsDouble: String(t.double), adsFixed: String(t.fixed) });
+    }
     const edit = edits[shop.id];
     const value = edit || initial;
     const target = Number(value.target) || 0;
     const ads = value.ads.trim() === '' ? NaN : num(value.ads);
+    const one = function(s: string) { return s.trim() === '' ? ads : num(s); };
+    const types = { regular: one(value.adsRegular), double: one(value.adsDouble), fixed: one(value.adsFixed) };
+    const valid = [types.regular, types.double, types.fixed].every(function(v) { return v >= 0 && v <= 100; });
     const base = khtBase(h1, month, weights);
     const owners = shop.assignedTo.map(function(id) { return users.find(function(u) { return u.id === id; })?.name; }).filter(Boolean).join(', ');
-    const error = !edit ? '' : target <= 0 ? 'Chưa có mục tiêu' : !(ads >= 0 && ads <= 100) ? 'Nhập % quảng cáo (0 nếu không chạy)' : '';
-    return { shop: shop, plan: plan, kpi: kpi, h1: h1, h2: h2, value: value, edited: !!edit, target: target, ads: ads, base: base, owners: owners, error: error };
+    const error = !edit ? '' : target <= 0 ? 'Chưa có mục tiêu' : !valid ? 'Nhập % MKT từ 0 đến 100 (0 nếu không chạy)' : '';
+    // Bảng phân bổ: shop đã lưu và chưa sửa thì là đúng bản đang lưu, còn lại tính theo số đang nhập
+    const shown = !edit && plan ? plan : target > 0 && valid && !badWeight ? khtBuildPlan(shop.id, month, target, types, weights) : null;
+    const mkt = shown ? khtPlanTotals(shown).ads : 0;
+    return { shop: shop, plan: plan, kpi: kpi, h1: h1, h2: h2, value: value, edited: !!edit, target: target, ads: ads, types: types, shown: shown, mkt: mkt, base: base, owners: owners, error: error };
   }).sort(function(a, b) { return a.shop.channel.localeCompare(b.shop.channel) || b.h1.revenue - a.h1.revenue || a.shop.name.localeCompare(b.shop.name); });
 
   const toSave = rows.filter(function(r) { return r.edited && !r.error; });
   const errors = rows.filter(function(r) { return r.error; }).length;
   const total = rows.reduce(function(s, r) { return s + r.target; }, 0);
-  const totalAds = rows.reduce(function(s, r) { return s + r.target * (r.ads >= 0 ? r.ads : 0) / 100; }, 0);
+  const totalAds = rows.reduce(function(s, r) { return s + r.mkt; }, 0);
   const totalBase = rows.reduce(function(s, r) { return s + r.base; }, 0);
   const planned = rows.filter(function(r) { return r.plan; }).length;
 
@@ -87,7 +103,7 @@ function MonthForm({ month, setMonth }: { month: string; setMonth: (m: string) =
     let n = 0;
     rows.forEach(function(r) {
       if (r.plan || r.value.target || r.base <= 0) return; // không đè số đã có
-      next[r.shop.id] = { target: String(Math.round(r.base * (1 + g / 100) / 100000) * 100000), ads: r.value.ads };
+      next[r.shop.id] = Object.assign({}, r.value, { target: String(Math.round(r.base * (1 + g / 100) / 100000) * 100000) });
       n++;
     });
     setEdits(next);
@@ -107,7 +123,7 @@ function MonthForm({ month, setMonth }: { month: string; setMonth: (m: string) =
     if (overwrite && !window.confirm(overwrite + ' shop đã có kế hoạch tháng này. Lưu sẽ thay chỉ tiêu từng ngày cũ (kể cả ngày đã chỉnh riêng). Tiếp tục?')) return;
     let recalculated = 0;
     toSave.forEach(function(r) {
-      const plan = khtBuildPlan(r.shop.id, month, r.target, r.ads, weights);
+      const plan = khtBuildPlan(r.shop.id, month, r.target, r.types, weights);
       updatePlan(plan);
       updateKPI({ shopId: r.shop.id, month: month, kpiAmount: r.target });
       if (recalc) {
@@ -123,7 +139,7 @@ function MonthForm({ month, setMonth }: { month: string; setMonth: (m: string) =
   }
 
   const sample = rows.find(function(r) { return r.target > 0; });
-  const preview = sample ? khtBuildPlan(sample.shop.id, month, sample.target, sample.ads >= 0 ? sample.ads : 0, weights) : null;
+  const preview = sample ? khtBuildPlan(sample.shop.id, month, sample.target, 0, weights) : null;
   const label = function(m: string) { return 'T' + Number(m.slice(5, 7)); };
 
   return (
@@ -141,7 +157,7 @@ function MonthForm({ month, setMonth }: { month: string; setMonth: (m: string) =
       <div className="grid grid-cols-3 gap-2">
         <div className={card + ' p-3'}><p className="text-xs text-gray-500">Tổng mục tiêu</p><p className="text-lg md:text-xl font-bold text-gray-100">{khnMoney(total)}</p>
           {totalBase > 0 && total > 0 && <p className="text-xs text-gray-500">{(total / totalBase - 1 >= 0 ? '+' : '') + ((total / totalBase - 1) * 100).toFixed(0)}% so sức bán {label(prev)}</p>}</div>
-        <div className={card + ' p-3'}><p className="text-xs text-gray-500">Ngân sách quảng cáo</p><p className="text-lg md:text-xl font-bold text-gray-100">{khnMoney(totalAds)}</p>
+        <div className={card + ' p-3'}><p className="text-xs text-gray-500">Ngân sách MKT</p><p className="text-lg md:text-xl font-bold text-gray-100">{khnMoney(totalAds)}</p>
           {total > 0 && <p className={'text-xs ' + (totalAds / total * 100 > KHT_ADS_CAP ? 'text-red-400' : 'text-gray-500')}>{(totalAds / total * 100).toFixed(1)}% doanh số</p>}</div>
         <div className={card + ' p-3'}><p className="text-xs text-gray-500">Sức bán {label(prev)} quy đổi</p><p className="text-lg md:text-xl font-bold text-gray-100">{totalBase > 0 ? khnMoney(totalBase) : '—'}</p><p className="text-xs text-gray-500">chưa tính mùa vụ</p></div>
       </div>
@@ -194,16 +210,27 @@ function MonthForm({ month, setMonth }: { month: string; setMonth: (m: string) =
                     <input className={field + ' w-full text-right mt-0.5'} inputMode="numeric" value={grouped(r.value.target)} placeholder={r.kpi ? 'KPI ' + formatCurrency(r.kpi.kpiAmount) : r.base ? 'Gợi ý ' + formatCurrency(r.base) : ''}
                       onChange={function(e) { setEdit(r.shop.id, r.value, { target: digits(e.target.value).slice(0, 13) }); }} />
                   </label>
-                  <label className="text-xs text-gray-500">Quảng cáo %
-                    <input className={field + ' w-full text-right mt-0.5 ' + (r.ads > KHT_ADS_CAP ? '!border-red-500' : '')} inputMode="decimal" value={r.value.ads} onChange={function(e) { setEdit(r.shop.id, r.value, { ads: e.target.value.replace(/[^\d.,]/g, '').slice(0, 5) }); }} />
+                  <label className="text-xs text-gray-500">MKT chung %
+                    <input className={field + ' w-full text-right mt-0.5 ' + (r.ads > KHT_ADS_CAP ? '!border-red-500' : '')} inputMode="decimal" value={r.value.ads} onChange={function(e) {
+                      // Cả ba ô riêng đã điền thì ô chung không còn tác dụng: sửa ô chung nghĩa là áp một % cho mọi ngày
+                      const all = r.value.adsRegular && r.value.adsDouble && r.value.adsFixed;
+                      setEdit(r.shop.id, r.value, Object.assign({ ads: e.target.value.replace(/[^\d.,]/g, '').slice(0, 5) }, all ? { adsRegular: '', adsDouble: '', adsFixed: '' } : {}));
+                    }} />
                   </label>
                   <div className="text-xs">
                     {r.error ? <p className="text-red-400">{r.error}</p> : r.edited ? <p className="text-amber-400">Chưa lưu</p> : r.plan ? <p className="text-emerald-400">✓ Đã có kế hoạch</p> : <p className="text-gray-500">Chưa lập</p>}
                     {change !== null && <p className="text-gray-500">{(change >= 0 ? '+' : '') + change.toFixed(0)}% so sức bán</p>}
-                    {r.target > 0 && r.ads >= 0 && <p className="text-gray-500">QC {khnMoney(r.target * r.ads / 100)}</p>}
+                    {r.shown && <p className="text-gray-500">MKT {khnMoney(r.mkt)}</p>}
+                    <button className="block text-blue-400 underline" aria-expanded={split === r.shop.id} onClick={function() { setSplit(split === r.shop.id ? '' : r.shop.id); }}>{split === r.shop.id ? 'Đóng phân bổ' : 'Phân bổ theo ngày'}</button>
                     <button className="text-blue-400 underline" onClick={function() { setOpen(open === r.shop.id ? '' : r.shop.id); }}>{open === r.shop.id ? 'Đóng sản phẩm' : 'Sản phẩm chủ lực'}</button>
                   </div>
                 </div>
+                {split !== r.shop.id && r.shown && (
+                  <p className="text-xs text-gray-500">Mỗi ngày (doanh số / MKT): thường {khnMoney(r.shown.regularDayTarget)} / <span className="text-amber-300">{khnMoney(r.shown.regularDayMkt)}</span>
+                    {' · '}sale đôi {khnMoney(r.shown.saleDoubleDayTarget)} / <span className="text-amber-300">{khnMoney(r.shown.saleDoubleDayMkt ?? r.shown.saleDayMkt)}</span>
+                    {' · '}ngày 15 và 25: {khnMoney(r.shown.saleFixedDayTarget)} / <span className="text-amber-300">{khnMoney(r.shown.saleFixedDayMkt ?? r.shown.saleDayMkt)}</span></p>
+                )}
+                {split === r.shop.id && <Breakdown plan={r.shown} inputs={r.value} base={r.value.ads} onChange={function(patch) { setEdit(r.shop.id, r.value, patch); }} />}
                 {open === r.shop.id && <Products shopId={r.shop.id} month={month} prevMonth={prev} growth={r.base > 0 && r.target > 0 ? r.target / r.base : 1} />}
               </li>
             );

@@ -30,8 +30,12 @@ export function khtWeight(date: string, w: KhtWeights): number {
   return t === 'sale_double' ? w.double : t === 'sale_fixed' ? w.fixed : 1;
 }
 
+// % chi phí MKT trên doanh số của từng loại ngày
+export interface KhtAds { regular: number; double: number; fixed: number }
+
 // Chia mục tiêu tháng. Tổng các ngày đúng bằng mục tiêu: phần lẻ làm tròn dồn vào ngày thường cuối cùng.
-export function khtBuildPlan(shopId: string, month: string, target: number, adsPct: number, w: KhtWeights): MonthlyPlan {
+// ads: một % chung cho mọi ngày, hoặc % riêng cho ngày thường, sale đôi, sale 15 và 25.
+export function khtBuildPlan(shopId: string, month: string, target: number, ads: number | KhtAds, w: KhtWeights): MonthlyPlan {
   const days = khtDays(month);
   const total = Math.max(0, Math.round(target));
   const sumW = days.reduce(function(s, d) { return s + khtWeight(d, w); }, 0);
@@ -40,13 +44,13 @@ export function khtBuildPlan(shopId: string, month: string, target: number, adsP
   const regular = floor(unit), double = floor(unit * w.double), fixed = floor(unit * w.fixed);
   const overrides: Record<string, number> = {};
   days.forEach(function(d) { if (w.special[d] !== undefined) overrides[d] = floor(unit * w.special[d]); });
-  const ads = adsPct / 100;
-  const adsRegular = Math.round(regular * ads), adsDouble = Math.round(double * ads), adsFixed = Math.round(fixed * ads);
+  const pct: KhtAds = typeof ads === 'number' ? { regular: ads, double: ads, fixed: ads } : ads;
+  const adsRegular = Math.round(regular * pct.regular / 100), adsDouble = Math.round(double * pct.double / 100), adsFixed = Math.round(fixed * pct.fixed / 100);
   const saleDays = days.filter(function(d) { return getDayType(d) !== 'regular'; });
   const plan: MonthlyPlan = {
     shopId: shopId, month: month,
     regularDayTarget: regular, saleDoubleDayTarget: double, saleFixedDayTarget: fixed,
-    totalMktBudget: Math.round(total * ads),
+    totalMktBudget: 0,
     regularDayMkt: adsRegular,
     saleDayMkt: saleDays.length ? Math.round(saleDays.reduce(function(s, d) { return s + (getDayType(d) === 'sale_double' ? adsDouble : adsFixed); }, 0) / saleDays.length) : 0,
     saleDoubleDayMkt: adsDouble, saleFixedDayMkt: adsFixed,
@@ -58,7 +62,45 @@ export function khtBuildPlan(shopId: string, month: string, target: number, adsP
     const last = free.length ? free[free.length - 1] : days[days.length - 1];
     overrides[last] = getTargetForDate(last, plan) + rest;
   }
+  // Ngày chiến dịch: MKT theo doanh số của chính ngày đó, với % của loại ngày
+  days.forEach(function(d) {
+    if (w.special[d] === undefined) return;
+    const t = getDayType(d);
+    overrides['mkt:' + d] = Math.round(getTargetForDate(d, plan) * (t === 'sale_double' ? pct.double : t === 'sale_fixed' ? pct.fixed : pct.regular) / 100);
+  });
+  plan.totalMktBudget = days.reduce(function(s, d) { return s + getMktForDate(d, plan); }, 0);
   return plan;
+}
+
+// % MKT đang lưu của từng loại ngày
+export function khtAdsFromPlan(plan: MonthlyPlan): KhtAds {
+  const one = function(mkt: number, target: number) { return target > 0 ? Math.round(mkt / target * 1000) / 10 : 0; };
+  return {
+    regular: one(plan.regularDayMkt, plan.regularDayTarget),
+    double: one(plan.saleDoubleDayMkt ?? plan.saleDayMkt, plan.saleDoubleDayTarget),
+    fixed: one(plan.saleFixedDayMkt ?? plan.saleDayMkt, plan.saleFixedDayTarget),
+  };
+}
+
+export interface KhtGroup { label: string; dates: string[]; perDayTarget: number; perDayMkt: number; target: number; mkt: number }
+
+// Gom các ngày thành nhóm để xem: ngày thường, từng ngày sale, từng ngày chiến dịch (lệch hơn 2% so với mức của loại ngày)
+export function khtBreakdown(plan: MonthlyPlan): KhtGroup[] {
+  const groups: KhtGroup[] = [];
+  const regular: KhtGroup = { label: 'Ngày thường', dates: [], perDayTarget: plan.regularDayTarget, perDayMkt: plan.regularDayMkt, target: 0, mkt: 0 };
+  khtDays(plan.month).forEach(function(d) {
+    const type = getDayType(d);
+    const target = getTargetForDate(d, plan), mkt = getMktForDate(d, plan);
+    const base = type === 'sale_double' ? plan.saleDoubleDayTarget : type === 'sale_fixed' ? plan.saleFixedDayTarget : plan.regularDayTarget;
+    if (type === 'regular' && Math.abs(target - base) <= base * 0.02) {
+      regular.dates.push(d); regular.target += target; regular.mkt += mkt;
+      return;
+    }
+    const day = Number(d.slice(8, 10)) + '/' + Number(d.slice(5, 7));
+    const label = type === 'sale_double' ? 'Sale đôi ' + day : type === 'sale_fixed' ? 'Sale ' + day : 'Chiến dịch ' + day;
+    groups.push({ label: label, dates: [d], perDayTarget: target, perDayMkt: mkt, target: target, mkt: mkt });
+  });
+  return (regular.dates.length ? [regular] : []).concat(groups);
 }
 
 export function khtPlanTotals(plan: MonthlyPlan): { target: number; ads: number } {
