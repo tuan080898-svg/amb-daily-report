@@ -5,6 +5,8 @@ import { IgBad, igPerform, igStr, type IgEvent } from '@/lib/integrity-actions';
 import { igCard, igParseDue, type IgButton, type IgMode } from '@/lib/integrity-card';
 import { igLink, igNotifyDirect, igNotifyGroup } from '@/lib/integrity-notify';
 import type { IgUser } from '@/lib/integrity';
+import { khlAction } from '@/lib/ke-hoach-lark';
+import type { KhfButton } from '@/lib/ke-hoach-nhac';
 
 // Nhận nút bấm trên thẻ Integrity trong Lark (callback "card.action.trigger") và bước xác minh địa chỉ.
 // Chỉ nhận yêu cầu mang đúng LARK_VERIFY_TOKEN. Người thao tác là người Lark báo đã bấm, đối chiếu với mã Lark
@@ -45,6 +47,13 @@ export async function POST(req: NextRequest) {
     if (mine.length !== 1) return reply('error', 'Tài khoản Lark này chưa liên kết với app. Gửi admin mã: ' + (op.open_id || '?'));
     const me: IgUser = mine[0];
     if (value.a === 'ping') return reply('success', 'Kết nối tốt, app nhận ra bạn là ' + me.name);
+
+    // Nút của thẻ kế hoạch ngày (việc quan trọng hôm nay): chỉ tác động việc của chính người bấm
+    const plan = value as unknown as Partial<KhfButton>;
+    if (plan.k === 'khn') {
+      const r = await khlAction(me.id, plan, f, req.nextUrl.origin);
+      return reply(r.ok ? 'success' : 'error', r.message, r.card);
+    }
 
     const ownerId = String(value.o || ''), id = String(value.i || '');
     const view = value.v === 'verify' || value.v === 'news' ? value.v : 'owner';

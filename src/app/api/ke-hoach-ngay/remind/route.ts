@@ -1,11 +1,10 @@
 import crypto from 'crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { adminClient, sessionUser } from '@/lib/server-security';
-import { igLarkIds } from '@/lib/integrity-server';
-import { khnLoadData, khnMonths, khnNotesOf, khnUsers, khwMonths, khwPlansOf } from '@/lib/ke-hoach-ngay-server';
-import { KHW_START, khwMessageLines } from '@/lib/ke-hoach-tuan';
-import { KHN_START, khnMessage, khnShopStatus, khnToday } from '@/lib/ke-hoach-ngay';
-import type { Shop } from '@/lib/types';
+import { readJson, writeJson } from '@/lib/storage-server';
+import { igAppReady } from '@/lib/integrity-lark-app';
+import { khlPersonal, khlPraiseText } from '@/lib/ke-hoach-lark';
+import { KHN_START, khnToday } from '@/lib/ke-hoach-ngay';
 
 // Tin Lark kế hoạch ngày mỗi sáng.
 //  GET  : lịch tự động (xem supabase-kehoach-cron.sql), header "Authorization: Bearer <khóa lịch hoặc CRON_SECRET>".
@@ -34,28 +33,16 @@ async function cronAllowed(req: NextRequest): Promise<boolean> {
   return token.length >= 32 && same(given, token);
 }
 
-// tagged: gắn thẻ nhắc Lark cho người đã khai mã ở trang Integrity; xem trước thì chỉ dùng tên
-async function compose(origin: string, tagged: boolean): Promise<string> {
-  const today = khnToday();
-  const data = await khnLoadData(today);
-  const users = await khnUsers();
-  const ids: Record<string, string> = tagged ? await igLarkIds().catch(function() { return {}; }) : {};
-  const notes = await khnNotesOf(data.shops.map(function(s) { return s.id; }), khnMonths(today));
-  const host = process.env.VERCEL_PROJECT_PRODUCTION_URL;
-  const link = (host ? 'https://' + host : origin) + '/ke-hoach';
-  const weeks = await khwPlansOf(data.shops.map(function(s) { return s.id; }), khwMonths(today));
-  const nameOf = function(shop: Shop) {
-    const names = shop.assignedTo.map(function(id) {
-      const u = users.find(function(x) { return x.id === id; });
-      if (!u) return '';
-      const name = u.name.replace(/[<>]/g, '');
-      return ids[id] ? '<at user_id="' + ids[id].replace(/[^\w-]/g, '') + '">' + name + '</at>' : name;
-    }).filter(Boolean);
-    return names.length ? names.join(', ') : 'CHƯA CÓ NGƯỜI GIỮ';
-  };
-  // Chỉ nhắc kế hoạch tuần cho shop đang có chỉ tiêu
-  const active = data.shops.filter(function(s) { return khnShopStatus(s, data, notes, today, KHN_START).monthTarget > 0; });
-  return khnMessage(data, notes, today, KHN_START, nameOf, link, khwMessageLines(active, weeks, today, KHW_START, new Date(), nameOf));
+type Kind = 'morning' | 'group' | 'evening';
+const kindOf = function(x: unknown): Kind { return x === 'morning' || x === 'evening' ? x : 'group'; };
+
+// Mỗi loại tin tự động chỉ gửi một lần mỗi ngày (lịch gọi lại thì bỏ qua)
+async function once(kind: Kind): Promise<boolean> {
+  const path = 'kehoach-ngay/_gui/' + khnToday() + '.json';
+  const log = (await readJson<{ sent?: string[] }>(path))?.sent || [];
+  if (log.includes(kind)) return false;
+  await writeJson(path, { sent: log.concat(kind) });
+  return true;
 }
 
 function larkReady(): boolean {
@@ -77,14 +64,24 @@ async function send(text: string): Promise<void> {
   if (!res.ok || code !== 0) throw new Error('Lark từ chối tin: ' + (j && (j.msg || j.StatusMessage) || 'HTTP ' + res.status));
 }
 
+//  GET ?kind=morning : thẻ riêng 8h30 · ?kind=group (mặc định): tin khen vào nhóm 10h30 · ?kind=evening : thẻ riêng 17h
 export async function GET(req: NextRequest) {
   try {
     if (!(await cronAllowed(req))) return reply(401, { error: 'Không có quyền' });
     if (khnToday() < KHN_START) return reply(200, { status: 'chua-bat-dau' });
-    const text = await compose(req.nextUrl.origin, true);
-    if (!text) return reply(200, { status: 'nothing' });
-    await send(text);
-    return reply(200, { status: 'sent' });
+    const kind = kindOf(req.nextUrl.searchParams.get('kind'));
+    if (kind === 'group') {
+      const text = await khlPraiseText(req.nextUrl.origin);
+      if (!text) return reply(200, { status: 'nothing' });
+      if (!larkReady()) return reply(500, { error: 'Chưa cài LARK_KEHOACH_WEBHOOK' });
+      if (!(await once(kind))) return reply(200, { status: 'da-gui' });
+      await send(text);
+      return reply(200, { status: 'sent' });
+    }
+    if (!igAppReady()) return reply(500, { error: 'Chưa cấu hình ứng dụng Lark để gửi tin riêng' });
+    if (!(await once(kind))) return reply(200, { status: 'da-gui' });
+    const r = await khlPersonal(kind, req.nextUrl.origin, true);
+    return reply(200, { status: 'sent', sent: r.sent.length, skipped: r.skipped.length, failed: r.failed.length });
   } catch (e) {
     return reply(500, { error: e instanceof Error ? e.message : 'Lỗi hệ thống' });
   }
@@ -96,13 +93,17 @@ export async function POST(req: NextRequest) {
     if (!u) return reply(401, { error: 'Chưa đăng nhập hoặc phiên đã hết hạn' });
     if (u.role !== 'admin') return reply(403, { error: 'Chỉ admin được gửi tin' });
     const body = await req.json().catch(function() { return null; });
-    const wantSend = !!(body && body.payload && body.payload.send === true);
-    if (wantSend) {
-      const text = await compose(req.nextUrl.origin, true);
-      if (text) await send(text);
-      return reply(200, { text: await compose(req.nextUrl.origin, false), sent: !!text });
+    const wantSend = body?.payload?.send === true;
+    const kind = kindOf(body?.payload?.kind);
+    if (kind === 'group') {
+      const text = await khlPraiseText(req.nextUrl.origin);
+      if (wantSend && text) await send(text);
+      return reply(200, { text: text || 'Hôm qua chưa có điều gì để khen (hoặc chưa nộp báo cáo).', sent: wantSend && !!text });
     }
-    return reply(200, { text: await compose(req.nextUrl.origin, false), sent: false });
+    if (wantSend && !igAppReady()) return reply(400, { error: 'Chưa cấu hình ứng dụng Lark để gửi tin riêng' });
+    const r = await khlPersonal(kind, req.nextUrl.origin, wantSend);
+    const note = wantSend ? 'Đã gửi ' + r.sent.length + ' người' + (r.skipped.length ? ', chưa liên kết Lark: ' + r.skipped.join(', ') : '') + (r.failed.length ? '. Lỗi: ' + r.failed.join('; ') : '') + '\n\n' : '';
+    return reply(200, { text: note + r.preview, sent: wantSend });
   } catch (e) {
     return reply(500, { error: e instanceof Error ? e.message : 'Lỗi hệ thống' });
   }

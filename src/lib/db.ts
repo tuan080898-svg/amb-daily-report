@@ -10,6 +10,7 @@ import type { KhPlan } from './ke-hoach-tiktok';
 import type { SkData } from './sokho';
 import type { CbReport } from './canhbao';
 import type { KhnNote } from './ke-hoach-ngay';
+import { khfApply, type KhFocus, type KhfAction } from './ke-hoach-nhac';
 import { khwApply, type KhwAction, type KhwActor, type KhwPlan } from './ke-hoach-tuan';
 
 function db() {
@@ -1116,8 +1117,26 @@ export async function dbSetKhnDone(shopId: string, date: string, done: boolean):
   }
   return (await postApi('/api/ke-hoach-ngay', 'done', { shopId: shopId, date: date, done: done }) as { notes: KhnNote[] }).notes;
 }
-export async function dbKhnRemind(send: boolean): Promise<{ text: string; sent: boolean }> {
-  return await postApi('/api/ke-hoach-ngay/remind', 'remind', { send: send }) as { text: string; sent: boolean };
+export async function dbKhnRemind(send: boolean, kind: 'morning' | 'group' | 'evening'): Promise<{ text: string; sent: boolean }> {
+  return await postApi('/api/ke-hoach-ngay/remind', 'remind', { send: send, kind: kind }) as { text: string; sent: boolean };
+}
+
+// Việc quan trọng hôm nay
+const KHF_DEMO_KEY = 'amb_demo_khf';
+function khfDemoRead(): KhFocus[] {
+  try { return JSON.parse(localStorage.getItem(KHF_DEMO_KEY) || '[]') as KhFocus[]; } catch { return []; }
+}
+export async function dbGetKhFocus(): Promise<KhFocus[]> {
+  if (!supabase) return khfDemoRead();
+  return (await callApi<{ focus: KhFocus[] }>('/api/ke-hoach-ngay/focus')).focus || [];
+}
+export async function dbKhFocusAction(action: KhfAction, userId: string, today: string): Promise<KhFocus[]> {
+  if (!supabase) {
+    const next = khfApply(khfDemoRead(), action, userId, today, new Date());
+    try { localStorage.setItem(KHF_DEMO_KEY, JSON.stringify(next)); } catch { /* không lưu được */ }
+    return next;
+  }
+  return (await postApi('/api/ke-hoach-ngay/focus', action.type, action) as { focus: KhFocus[] }).focus;
 }
 
 // Kế hoạch tuần. Máy chủ lấy người thao tác từ phiên đăng nhập; actor chỉ dùng cho chế độ dữ liệu mẫu.

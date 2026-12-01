@@ -153,29 +153,3 @@ export function khwOpenTasks(plans: KhwPlan[]): KhwOpenTask[] {
   });
   return out.sort(function(a, b) { return a.task.due.localeCompare(b.task.due); });
 }
-
-// Phần kế hoạch tuần trong tin Lark buổi sáng
-export function khwMessageLines(shops: Shop[], plans: KhwPlan[], today: string, start: string, now: Date, nameOf: (s: Shop) => string): string[] {
-  const week = khwMonday(today);
-  const lines: string[] = [];
-  const label = function(s: Shop) { return s.name + ' (' + s.channel + ')'; };
-  if (week >= start) {
-    const sorted = shops.slice().sort(function(a, b) { return a.name.localeCompare(b.name); });
-    const missing = sorted.filter(function(s) { return khwState(khwFind(plans, s.id, week), week, now) === 'late'; });
-    const returned = sorted.filter(function(s) { return khwFind(plans, s.id, week)?.status === 'returned'; });
-    const waiting = sorted.filter(function(s) { return khwFind(plans, s.id, week)?.status === 'submitted'; });
-    if (missing.length) lines.push('', '🗓️ Chưa nộp kế hoạch tuần ' + khwLabel(week) + ':', ...missing.map(function(s) { return '• ' + label(s) + ' - ' + nameOf(s); }));
-    if (returned.length) lines.push('', '↩️ Kế hoạch tuần bị trả lại, chờ nộp lại:', ...returned.map(function(s) { return '• ' + label(s) + ' - ' + nameOf(s); }));
-    if (waiting.length) lines.push('', '🕙 Chờ admin duyệt: ' + waiting.map(function(s) { return s.name; }).join(', '));
-  }
-  const late = khwOpenTasks(plans).filter(function(x) { return x.task.due < today && x.weekStart >= khnAddDays(week, -7); });
-  if (late.length) {
-    lines.push('', '📌 Việc tuần quá hạn:');
-    late.slice(0, 15).forEach(function(x) {
-      const s = shops.find(function(v) { return v.id === x.shopId; });
-      if (s) lines.push('• ' + s.name + ': ' + x.task.title.replace(/\s+/g, ' ').replace(/</g, '‹').slice(0, 80) + ' (hạn ' + khnShortDate(x.task.due) + ') - ' + nameOf(s));
-    });
-    if (late.length > 15) lines.push('• và ' + (late.length - 15) + ' việc khác');
-  }
-  return lines;
-}

@@ -8,6 +8,7 @@ import { KHN_THRESHOLD, khnAddDays, khnCheck, khnIsShort, khnMoney, khnReasonLab
 import { KHN_CHANGED, KHN_FROM, KhnForm, khnEmptyDraft, khnKey, khnToNote, useKhnNotes, type KhnDraft } from '@/components/KhnExplain';
 import { KHW_CHANGED, KHW_FROM, useKhwPlans } from '@/components/KhwWeek';
 import { khwFind, khwLabel, khwMonday, khwOpenTasks, khwState } from '@/lib/ke-hoach-tuan';
+import Focus from './Focus';
 import { Bar, CellLabel, ChannelHead, Chip, Segmented, Stat, btn, card, primary, toneOf } from './ui';
 
 const COLS = 'lg:grid-cols-[minmax(0,1.5fr)_minmax(0,0.9fr)_minmax(0,0.9fr)_minmax(0,1.1fr)_minmax(0,1.5fr)_110px]';
@@ -24,6 +25,7 @@ export default function TodayPlanPage() {
   const [channel, setChannel] = useState<'all' | 'Shopee' | 'TikTok'>('all');
   const [open, setOpen] = useState('');
   const [allTasks, setAllTasks] = useState(false);
+  const [kind, setKind] = useState<'morning' | 'group' | 'evening'>('morning');
   const today = khnToday();
   const week = khwMonday(today);
   const weekStore = useKhwPlans(!!currentUser);
@@ -117,6 +119,8 @@ export default function TodayPlanPage() {
 
       {isAdmin && noPlan > 0 && <div className={warn}>{noPlan} shop chưa có kế hoạch tháng {Number(today.slice(5, 7))}, đang tính tạm theo KPI. <Link href="/ke-hoach/thang" className="underline font-semibold">Lập kế hoạch</Link></div>}
       {toSubmit.length > 0 && <div className={warn}>Cần nộp kế hoạch tuần {khwLabel(week)}: {toSubmit.map(function(s) { return s.name; }).join(', ')}. <Link href="/ke-hoach/tuan" className="underline font-semibold">Nộp ngay</Link></div>}
+
+      {!isAdmin && myShops.length > 0 && <Focus userId={currentUser.id} suggestions={openNotes.map(function(n) { return shopName(n.shopId) + ': ' + n.action; }).concat(dueWeek.map(function(t) { return shopName(t.shopId) + ': ' + t.task.title; })).slice(0, 3)} />}
 
       {!isAdmin && needs.length > 0 && (
         <section className={card + ' p-4 space-y-3 !border-red-500/50'}>
@@ -215,11 +219,14 @@ export default function TodayPlanPage() {
 
       {isAdmin && (
         <details className={card}>
-          <summary className="cursor-pointer select-none px-4 py-3 text-sm font-bold text-white">Tin Lark buổi sáng (10h30)</summary>
+          <summary className="cursor-pointer select-none px-4 py-3 text-sm font-bold text-white">Tin Lark mỗi ngày</summary>
           <div className="px-4 pb-4 space-y-2 border-t border-slate-800 pt-3">
+            <Segmented label="Loại tin" value={kind} onChange={function(v) { setKind(v); setPreview(null); }}
+              options={[{ id: 'morning', text: '8h30 · riêng' }, { id: 'group', text: '10h30 · khen nhóm' }, { id: 'evening', text: '17h · riêng' }]} />
+            <p className="text-xs text-slate-400">{kind === 'group' ? 'Chỉ nêu điều làm tốt, gửi vào nhóm Lark.' : kind === 'morning' ? 'Mỗi nhân viên nhận thẻ riêng: chỉ tiêu hôm nay, chọn việc quan trọng, việc còn dở.' : 'Chỉ gửi cho ai còn việc chưa xong.'}</p>
             <div className="flex gap-2">
-              <button disabled={!!busy} onClick={function() { run('preview', async function() { setPreview((await dbKhnRemind(false)).text || 'Chưa có shop nào có chỉ tiêu.'); }); }} className={btn}>Xem trước</button>
-              <button disabled={!!busy || !preview} onClick={function() { if (window.confirm('Gửi tin này vào nhóm Lark ngay bây giờ?')) run('send', async function() { setPreview((await dbKhnRemind(true)).text); }); }} className={primary}>Gửi ngay</button>
+              <button disabled={!!busy} onClick={function() { run('preview', async function() { setPreview((await dbKhnRemind(false, kind)).text); }); }} className={btn}>Xem trước</button>
+              <button disabled={!!busy || !preview} onClick={function() { if (window.confirm(kind === 'group' ? 'Gửi tin khen vào nhóm Lark ngay bây giờ?' : 'Gửi thẻ riêng cho nhân viên ngay bây giờ?')) run('send', async function() { setPreview((await dbKhnRemind(true, kind)).text); }); }} className={primary}>Gửi ngay</button>
             </div>
             {preview && <pre className="whitespace-pre-wrap text-xs text-slate-300 bg-slate-950 border border-slate-800 rounded-lg p-3 max-h-96 overflow-auto">{preview}</pre>}
           </div>

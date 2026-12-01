@@ -5,7 +5,9 @@ import { useAppState } from '@/lib/store';
 import { KHN_THRESHOLD, khnMoney, khnShopStatus, khnShortDate, khnToday } from '@/lib/ke-hoach-ngay';
 import { khwFind, khwLabel, khwMonday, khwOpenTasks, khwReviewOverdue, khwState } from '@/lib/ke-hoach-tuan';
 import { KHN_FROM, useKhnNotes } from '@/components/KhnExplain';
+import { khfFind } from '@/lib/ke-hoach-nhac';
 import KhwWeek, { KHW_FROM, KHW_STATE_LABEL, useKhwPlans } from '@/components/KhwWeek';
+import { useFocus } from '../Focus';
 import { Bar, CellLabel, Chip, Segmented, Stat, card, toneOf, type Tone } from '../ui';
 
 const COLS = 'lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1.4fr)_minmax(0,0.9fr)_minmax(0,1fr)_minmax(0,1fr)]';
@@ -19,12 +21,14 @@ export default function TeamBoardPage() {
   const store = useKhwPlans(isAdmin);
   const [onlyAttention, setOnlyAttention] = useState(true);
   const [open, setOpen] = useState('');
+  const focus = useFocus(isAdmin);
   if (!isAdmin) return <div className="p-6 text-red-400">Chỉ admin được xem bảng đội.</div>;
 
   const today = khnToday();
   const week = khwMonday(today);
   const now = new Date();
   const ready = !!notes.notes && !!store.plans;
+  const staff = users.filter(function(u) { return u.role === 'employee' && shops.some(function(s) { return s.assignedTo.includes(u.id); }); });
   const data = { shops: shops, reports: reports, plans: monthlyPlans, kpis: monthlyKPIs };
   const openTasks = khwOpenTasks(store.plans || []);
 
@@ -67,6 +71,18 @@ export default function TeamBoardPage() {
               return <Stat key={c.label} label={c.label} value={c.value} tone={c.value ? 'bad' : 'good'} hint={c.hint && c.value > 0 ? c.hint : undefined} />;
             })}
           </div>
+          {focus.list && (
+            <details className={card}>
+              <summary className="cursor-pointer select-none px-4 py-3 text-sm text-slate-300"><span className="font-bold text-white">Việc quan trọng hôm nay</span> · {staff.filter(function(u) { return khfFind(focus.list || [], u.id, today); }).length}/{staff.length} người đã chọn, {staff.filter(function(u) { return khfFind(focus.list || [], u.id, today)?.doneAt; }).length} đã xong</summary>
+              <ul className="divide-y divide-slate-800 border-t border-slate-800">
+                {staff.map(function(u) {
+                  const f = khfFind(focus.list || [], u.id, today);
+                  return <li key={u.id} className="px-4 py-2 flex items-center gap-3 text-sm"><span className="w-28 shrink-0 font-semibold text-white">{u.name}</span><span className="flex-1 min-w-0 text-slate-300 break-words">{f ? f.text : '—'}</span><Chip tone={f?.doneAt ? 'good' : f ? 'info' : 'warn'}>{f?.doneAt ? 'Đã xong' : f ? 'Đang làm' : 'Chưa chọn'}</Chip></li>;
+                })}
+              </ul>
+            </details>
+          )}
+
           <div className="flex flex-wrap items-center justify-between gap-2">
             <Segmented label="Lọc shop" value={onlyAttention ? 'attention' : 'all'} onChange={function(v) { setOnlyAttention(v === 'attention'); }}
               options={[{ id: 'attention', text: 'Cần xử lý (' + count(function(r) { return r.score > 0; }) + ')' }, { id: 'all', text: 'Tất cả (' + rows.length + ')' }]} />

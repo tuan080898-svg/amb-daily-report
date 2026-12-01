@@ -3,8 +3,9 @@
 
 import { readJson, writeJson } from './storage-server';
 import { adminClient } from './server-security';
-import { khnAddDays, type KhnData, type KhnNote } from './ke-hoach-ngay';
+import { khnAddDays, khnToday, type KhnData, type KhnNote } from './ke-hoach-ngay';
 import { khwDays, khwMonday, khwPlanTarget, type KhwPlan } from './ke-hoach-tuan';
+import { khfApply, type KhFocus, type KhfAction } from './ke-hoach-nhac';
 import type { Shop } from './types';
 
 const path = function(shopId: string, month: string): string { return 'kehoach-ngay/' + encodeURIComponent(shopId) + '/' + month + '.json'; };
@@ -77,10 +78,8 @@ async function khnLoadTargets(months: string[]): Promise<Pick<KhnData, 'plans' |
   if (kpis.error) throw new Error('Đọc KPI tháng thất bại: ' + kpis.error.message);
   return {
     plans: (plans.data || []).map(function(r) {
-      const overrides = Object.assign({}, r.daily_overrides || {}) as Record<string, number>;
-      delete overrides.mkt_sale_double;
-      delete overrides.mkt_sale_fixed;
-      return { shopId: r.shop_id, month: r.month, regularDayTarget: r.regular_day_target || 0, saleDoubleDayTarget: r.sale_double_day_target || 0, saleFixedDayTarget: r.sale_fixed_day_target || 0, totalMktBudget: 0, regularDayMkt: 0, saleDayMkt: 0, dailyOverrides: overrides };
+      const { mkt_sale_double: saleDoubleDayMkt, mkt_sale_fixed: saleFixedDayMkt, ...overrides } = (r.daily_overrides || {}) as Record<string, number>;
+      return { shopId: r.shop_id, month: r.month, regularDayTarget: r.regular_day_target || 0, saleDoubleDayTarget: r.sale_double_day_target || 0, saleFixedDayTarget: r.sale_fixed_day_target || 0, totalMktBudget: r.total_mkt_budget || 0, regularDayMkt: r.regular_day_mkt || 0, saleDayMkt: r.sale_day_mkt || 0, saleDoubleDayMkt: saleDoubleDayMkt, saleFixedDayMkt: saleFixedDayMkt, dailyOverrides: overrides };
     }),
     kpis: (kpis.data || []).map(function(r) { return { shopId: r.shop_id, month: r.month, kpiAmount: r.kpi_amount || 0 }; }),
   };
@@ -118,4 +117,31 @@ export async function khwMutate(shopId: string, weekStart: string, fn: (list: Kh
 export async function khwServerTarget(shop: Shop, weekStart: string): Promise<number> {
   const months = Array.from(new Set(khwDays(weekStart).map(function(d) { return d.slice(0, 7); })));
   return khwPlanTarget(shop, weekStart, await khnLoadTargets(months));
+}
+
+// ----- Việc quan trọng hôm nay: sku-data/kehoach-ngay/_viec/<mã người>/<YYYY-MM>.json -----
+
+const focusPath = function(userId: string, month: string): string { return 'kehoach-ngay/_viec/' + encodeURIComponent(userId) + '/' + month + '.json'; };
+
+async function readFocus(userId: string, month: string): Promise<KhFocus[]> {
+  const j = await readJson<{ focus?: KhFocus[] }>(focusPath(userId, month));
+  return (j && j.focus) || [];
+}
+
+export async function khfOf(userIds: string[], months: string[]): Promise<KhFocus[]> {
+  const jobs: Array<Promise<KhFocus[]>> = [];
+  userIds.forEach(function(u) { months.forEach(function(m) { jobs.push(readFocus(u, m)); }); });
+  return (await Promise.all(jobs)).reduce(function(a, l) { return a.concat(l); }, [] as KhFocus[]);
+}
+
+// Ghi việc của một người. Trả chuỗi lý do khi sai quy tắc (không ghi gì), rỗng khi đã ghi.
+export async function khfMutate(userId: string, action: KhfAction): Promise<string> {
+  const today = khnToday();
+  const month = today.slice(0, 7);
+  const old = await readFocus(userId, month);
+  let next: KhFocus[];
+  try { next = khfApply(old, action, userId, today, new Date()); }
+  catch (e) { return e instanceof Error ? e.message : 'Không hợp lệ'; }
+  await writeJson(focusPath(userId, month), { focus: next });
+  return '';
 }

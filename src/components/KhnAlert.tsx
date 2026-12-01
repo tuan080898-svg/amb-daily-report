@@ -8,6 +8,8 @@ import { khnShopStatus, khnToday } from '@/lib/ke-hoach-ngay';
 import { khwFind, khwMonday, khwOpenTasks, khwState } from '@/lib/ke-hoach-tuan';
 import { KHN_FROM, useKhnNotes } from './KhnExplain';
 import { KHW_FROM, useKhwPlans } from './KhwWeek';
+import { useFocus } from '@/app/ke-hoach/Focus';
+import { khfFind } from '@/lib/ke-hoach-nhac';
 
 // Thanh nhắc trên mọi trang. Nhân viên: nợ giải trình, kế hoạch tuần, việc quá hạn. Admin: kế hoạch tuần chờ duyệt.
 export default function KhnAlert() {
@@ -17,6 +19,7 @@ export default function KhnAlert() {
   const isAdmin = currentUser?.role === 'admin';
   const { notes } = useKhnNotes(isStaff);
   const { plans } = useKhwPlans(isStaff || isAdmin);
+  const focus = useFocus(isStaff);
 
   const items = useMemo(function() {
     const out: Array<{ text: string; href: string }> = [];
@@ -32,6 +35,7 @@ export default function KhnAlert() {
     const mine = getUserShops(currentUser.id);
     const has = function(id: string) { return mine.some(function(s) { return s.id === id; }); };
     const data = { shops: shops, reports: reports, plans: monthlyPlans, kpis: monthlyKPIs };
+    if (mine.length && focus.list && !khfFind(focus.list, currentUser.id, today)) out.push({ text: 'Chọn 1 việc quan trọng hôm nay', href: '/ke-hoach' });
     const owe = mine.reduce(function(a, s) { return a + khnShopStatus(s, data, notes, today, KHN_FROM).needs.length; }, 0);
     if (owe) out.push({ text: owe + ' ngày hụt số chưa giải trình', href: '/ke-hoach' });
     if (week >= KHW_FROM) {
@@ -45,7 +49,7 @@ export default function KhnAlert() {
       + khwOpenTasks(plans).filter(function(t) { return t.task.due < today && has(t.shopId); }).length;
     if (late) out.push({ text: late + ' việc quá hạn', href: '/ke-hoach' });
     return out;
-  }, [currentUser, isAdmin, isStaff, plans, notes, shops, reports, monthlyPlans, monthlyKPIs, getUserShops]);
+  }, [currentUser, isAdmin, isStaff, plans, notes, focus.list, shops, reports, monthlyPlans, monthlyKPIs, getUserShops]);
 
   // Không nhắc lại việc ngay trên trang đang xử lý nó
   const shown = items.filter(function(i) { return i.href !== pathname; });

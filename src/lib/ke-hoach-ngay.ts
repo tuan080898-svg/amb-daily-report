@@ -1,4 +1,4 @@
-// Kế hoạch ngày: chỉ tiêu từng ngày, ngày nào phải giải trình, tiến độ tháng và tin Lark buổi sáng.
+// Kế hoạch ngày: chỉ tiêu từng ngày, ngày nào phải giải trình và tiến độ tháng.
 // Phần tính toán thuần (không phụ thuộc giao diện) dùng chung cho trang web và máy chủ.
 
 import type { DailyReport, MonthlyKPI, MonthlyPlan, Shop } from './types';
@@ -177,44 +177,4 @@ export function khnCheck(n: { reason: string; detail: string; action: string; du
   if (n.due < today) return 'Hạn làm xong không được trước hôm nay';
   if (n.due > khnAddDays(today, 14)) return 'Hạn làm xong tối đa 14 ngày';
   return '';
-}
-
-// Tin Lark buổi sáng. nameOf trả tên (hoặc thẻ nhắc) của những người giữ shop.
-export function khnMessage(data: KhnData, notes: KhnNote[], today: string, start: string, nameOf: (shop: Shop) => string, link: string, extra: string[] = []): string {
-  const stats = data.shops.map(function(s) { return khnShopStatus(s, data, notes, today, start); })
-    .filter(function(s) { return s.monthTarget > 0; })
-    .sort(function(a, b) { return a.shop.name.localeCompare(b.shop.name); });
-  if (!stats.length) return '';
-  const y = khnAddDays(today, -1);
-  const label = function(s: KhnShopStatus) { return s.shop.name + ' (' + s.shop.channel + ')'; };
-  const lines: string[] = ['📊 KẾ HOẠCH NGÀY ' + khnShortDate(today) + ' - số hôm qua ' + khnShortDate(y)];
-
-  const hit: string[] = [], short: string[] = [], missing: string[] = [];
-  stats.forEach(function(s) {
-    if (s.yesterday.actual === null) { missing.push('• ' + label(s) + ' - ' + nameOf(s.shop)); return; }
-    if (s.yesterday.target <= 0) return;
-    const line = '• ' + label(s) + ': ' + khnMoney(s.yesterday.actual) + ' / ' + khnMoney(s.yesterday.target) + ' (' + Math.floor(s.yesterday.actual / s.yesterday.target * 100) + '%)';
-    if (khnIsShort(s.yesterday.actual, s.yesterday.target)) short.push(line + ' - ' + nameOf(s.shop)); else hit.push(line);
-  });
-  if (short.length) lines.push('', '🔴 Hụt số:', ...short);
-  if (hit.length) lines.push('', '🟢 Đạt từ ' + KHN_THRESHOLD * 100 + '%:', ...hit);
-  if (missing.length) lines.push('', '⚪ Chưa nộp báo cáo:', ...missing);
-
-  const owe = stats.filter(function(s) { return s.needs.length; }).map(function(s) {
-    return '• ' + label(s) + ': ngày ' + s.needs.map(function(n) { return khnShortDate(n.date); }).join(', ') + ' - ' + nameOf(s.shop);
-  });
-  if (owe.length) lines.push('', '✍️ Còn nợ giải trình:', ...owe);
-
-  const late = notes.filter(function(n) { return !n.doneAt && n.due < today; }).sort(function(a, b) { return a.due.localeCompare(b.due); });
-  if (late.length) {
-    lines.push('', '⏰ Việc khắc phục quá hạn:');
-    late.slice(0, 15).forEach(function(n) {
-      const s = data.shops.find(function(x) { return x.id === n.shopId; });
-      if (s) lines.push('• ' + s.name + ': ' + n.action.replace(/\s+/g, ' ').replace(/</g, '‹').slice(0, 80) + ' (hạn ' + khnShortDate(n.due) + ') - ' + nameOf(s));
-    });
-    if (late.length > 15) lines.push('• và ' + (late.length - 15) + ' việc khác');
-  }
-  lines.push(...extra);
-  lines.push('', 'Làm tại: ' + link);
-  return lines.join('\n');
 }
