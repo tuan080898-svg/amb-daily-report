@@ -7,6 +7,7 @@ import { khnMoney, khnToday } from '@/lib/ke-hoach-ngay';
 import { KHT_ADS_CAP, KHT_DOUBLE, KHT_FIXED, khtAdsFromPlan, khtBase, khtBuildPlan, khtDays, khtHistory, khtPlanTotals, khtShiftMonth, type KhtWeights } from '@/lib/ke-hoach-thang';
 import Products from './Products';
 import Breakdown from './Breakdown';
+import Goods from './Goods';
 import { CellLabel, ChannelHead, Chip, Segmented, Stat, btn, card, input, primary } from '../ui';
 
 const COLS = 'lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_170px_90px_minmax(0,0.9fr)_150px]';
@@ -41,6 +42,7 @@ function MonthForm({ month, setMonth }: { month: string; setMonth: (m: string) =
   const [recalc, setRecalc] = useState(false);
   // Mỗi lúc mở chi tiết một shop, xem phân bổ ngày hoặc sản phẩm
   const [open, setOpen] = useState<{ id: string; tab: 'days' | 'products' } | null>(null);
+  const [view, setView] = useState<'shops' | 'company'>('shops');
   const [channel, setChannel] = useState<'all' | 'Shopee' | 'TikTok'>('all');
   const [message, setMessage] = useState('');
 
@@ -152,6 +154,11 @@ function MonthForm({ month, setMonth }: { month: string; setMonth: (m: string) =
         <input type="month" aria-label="Chọn tháng" className={input} value={month} onChange={function(e) { if (e.target.value && (!Object.keys(edits).length || window.confirm('Bỏ các số đang nhập chưa lưu?'))) setMonth(e.target.value); }} />
       </div>
 
+      <div className="max-w-full overflow-x-auto"><Segmented label="Chế độ xem" value={view} onChange={setView} options={[{ id: 'shops', text: 'Chỉ tiêu từng shop' }, { id: 'company', text: 'Công ty & nhập hàng' }]} /></div>
+      {view === 'company' && <Goods month={month} />}
+
+      {/* Giữ phần giao chỉ tiêu khi chuyển chế độ để không mất số đang nhập */}
+      <div className={view === 'shops' ? 'space-y-4' : 'hidden'}>
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         <Stat label="Tổng mục tiêu" value={khnMoney(total)} hint={growthPct !== null ? (growthPct >= 0 ? '+' : '') + growthPct.toFixed(0) + '% so sức bán ' + label(prev) : undefined} />
         <Stat label="Ngân sách MKT" value={khnMoney(totalAds)} tone={mktPct > KHT_ADS_CAP ? 'bad' : 'warn'} hint={total > 0 ? mktPct.toFixed(1) + '% doanh số' + (mktPct > KHT_ADS_CAP ? ' · vượt ' + KHT_ADS_CAP + '%' : '') : undefined} />
@@ -256,6 +263,8 @@ function MonthForm({ month, setMonth }: { month: string; setMonth: (m: string) =
           );
         })}
       </section>
+
+      </div>
 
       {/* Thanh lưu chỉ hiện khi có việc cần lưu hoặc vừa có thông báo */}
       {(toSave.length > 0 || errors > 0 || message) && (
