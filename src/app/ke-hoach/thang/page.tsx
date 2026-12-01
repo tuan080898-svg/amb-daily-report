@@ -2,14 +2,14 @@
 
 import { useMemo, useState } from 'react';
 import { useAppState } from '@/lib/store';
-import { formatCurrency, getDayType, getTargetForDate } from '@/lib/utils';
-import { khnMoney, khnShortDate, khnToday } from '@/lib/ke-hoach-ngay';
+import { formatCurrency, getTargetForDate } from '@/lib/utils';
+import { khnMoney, khnToday } from '@/lib/ke-hoach-ngay';
 import { KHT_ADS_CAP, KHT_DOUBLE, KHT_FIXED, khtAdsFromPlan, khtBase, khtBuildPlan, khtDays, khtHistory, khtPlanTotals, khtShiftMonth, type KhtWeights } from '@/lib/ke-hoach-thang';
 import Products from './Products';
 import Breakdown from './Breakdown';
+import { CellLabel, ChannelHead, Chip, Segmented, Stat, btn, card, input, primary } from '../ui';
 
-const card = 'bg-slate-900 border border-slate-700/50 rounded-xl';
-const field = 'px-3 py-2 border border-slate-600 rounded-lg text-sm bg-slate-800 text-gray-100';
+const COLS = 'lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_170px_90px_minmax(0,0.9fr)_150px]';
 const digits = function(s: string) { return s.replace(/\D/g, ''); };
 const grouped = function(s: string) { return s ? formatCurrency(Number(s)) : ''; };
 
@@ -39,8 +39,9 @@ function MonthForm({ month, setMonth }: { month: string; setMonth: (m: string) =
   const [edits, setEdits] = useState<Record<string, Edit>>({});
   const [growth, setGrowth] = useState('10');
   const [recalc, setRecalc] = useState(false);
-  const [open, setOpen] = useState('');
-  const [split, setSplit] = useState('');
+  // Mỗi lúc mở chi tiết một shop, xem phân bổ ngày hoặc sản phẩm
+  const [open, setOpen] = useState<{ id: string; tab: 'days' | 'products' } | null>(null);
+  const [channel, setChannel] = useState<'all' | 'Shopee' | 'TikTok'>('all');
   const [message, setMessage] = useState('');
 
   const num = function(s: string) { const n = Number(s.replace(',', '.')); return isFinite(n) ? n : NaN; };
@@ -138,116 +139,137 @@ function MonthForm({ month, setMonth }: { month: string; setMonth: (m: string) =
     setMessage('Đã lưu kế hoạch ' + toSave.length + ' shop' + (recalculated ? ', tính lại chỉ tiêu ' + recalculated + ' báo cáo' : '') + '. Nếu hiện thông báo lỗi lưu, số của shop đó được hoàn lại.');
   }
 
-  const sample = rows.find(function(r) { return r.target > 0; });
-  const preview = sample ? khtBuildPlan(sample.shop.id, month, sample.target, 0, weights) : null;
   const label = function(m: string) { return 'T' + Number(m.slice(5, 7)); };
+  const channels = (['Shopee', 'TikTok'] as const).filter(function(c) { return (channel === 'all' || channel === c) && rows.some(function(r) { return r.shop.channel === c; }); });
+  const growthPct = totalBase > 0 && total > 0 ? (total / totalBase - 1) * 100 : null;
+  const mktPct = total > 0 ? totalAds / total * 100 : 0;
+  const dayLabel = month ? Number(month.slice(5, 7)) + '/' + Number(month.slice(5, 7)) : '';
 
   return (
     <div className="p-3 md:p-6 max-w-6xl mx-auto space-y-4">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-100">Kế hoạch tháng {Number(month.slice(5, 7))}/{month.slice(0, 4)}</h1>
-          <p className="text-sm text-gray-500 mt-1">Giao chỉ tiêu theo shop. Đã có kế hoạch: {planned}/{shops.length} shop.</p>
-        </div>
-        <label className="text-xs text-gray-400">Tháng
-          <input type="month" className={field + ' ml-2'} value={month} onChange={function(e) { if (e.target.value && (!Object.keys(edits).length || window.confirm('Bỏ các số đang nhập chưa lưu?'))) setMonth(e.target.value); }} />
-        </label>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl font-bold text-white">Kế hoạch tháng {Number(month.slice(5, 7))}/{month.slice(0, 4)}</h1>
+        <input type="month" aria-label="Chọn tháng" className={input} value={month} onChange={function(e) { if (e.target.value && (!Object.keys(edits).length || window.confirm('Bỏ các số đang nhập chưa lưu?'))) setMonth(e.target.value); }} />
       </div>
 
-      <div className="grid grid-cols-3 gap-2">
-        <div className={card + ' p-3'}><p className="text-xs text-gray-500">Tổng mục tiêu</p><p className="text-lg md:text-xl font-bold text-gray-100">{khnMoney(total)}</p>
-          {totalBase > 0 && total > 0 && <p className="text-xs text-gray-500">{(total / totalBase - 1 >= 0 ? '+' : '') + ((total / totalBase - 1) * 100).toFixed(0)}% so sức bán {label(prev)}</p>}</div>
-        <div className={card + ' p-3'}><p className="text-xs text-gray-500">Ngân sách MKT</p><p className="text-lg md:text-xl font-bold text-gray-100">{khnMoney(totalAds)}</p>
-          {total > 0 && <p className={'text-xs ' + (totalAds / total * 100 > KHT_ADS_CAP ? 'text-red-400' : 'text-gray-500')}>{(totalAds / total * 100).toFixed(1)}% doanh số</p>}</div>
-        <div className={card + ' p-3'}><p className="text-xs text-gray-500">Sức bán {label(prev)} quy đổi</p><p className="text-lg md:text-xl font-bold text-gray-100">{totalBase > 0 ? khnMoney(totalBase) : '—'}</p><p className="text-xs text-gray-500">chưa tính mùa vụ</p></div>
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <Stat label="Tổng mục tiêu" value={khnMoney(total)} hint={growthPct !== null ? (growthPct >= 0 ? '+' : '') + growthPct.toFixed(0) + '% so sức bán ' + label(prev) : undefined} />
+        <Stat label="Ngân sách MKT" value={khnMoney(totalAds)} tone={mktPct > KHT_ADS_CAP ? 'bad' : 'warn'} hint={total > 0 ? mktPct.toFixed(1) + '% doanh số' + (mktPct > KHT_ADS_CAP ? ' · vượt ' + KHT_ADS_CAP + '%' : '') : undefined} />
+        <Stat label={'Sức bán ' + label(prev) + ' quy đổi'} value={totalBase > 0 ? khnMoney(totalBase) : '—'} hint="chưa tính mùa vụ" />
+        <Stat label="Shop đã có kế hoạch" value={planned + '/' + shops.length} tone={planned === shops.length ? 'good' : 'warn'} />
       </div>
 
-      <section className={card + ' p-4 space-y-3'}>
-        <h2 className="text-sm font-semibold text-gray-100">1. Cách chia ngày</h2>
-        <div className="flex flex-wrap gap-3 items-end">
-          <label className="text-xs text-gray-400">Ngày đôi {Number(month.slice(5, 7))}/{Number(month.slice(5, 7))} gấp<input className={field + ' ml-2 w-16 text-right'} inputMode="decimal" value={double} onChange={function(e) { setDouble(e.target.value); }} /></label>
-          <label className="text-xs text-gray-400">Ngày 15, 25 gấp<input className={field + ' ml-2 w-16 text-right'} inputMode="decimal" value={fixed} onChange={function(e) { setFixed(e.target.value); }} /></label>
-          <button className="text-sm text-blue-400 underline" onClick={function() { setSpecial(special.concat({ date: month + '-01', weight: '2' })); }}>+ Thêm ngày chiến dịch</button>
-          {planned > 0 && <button className="text-sm text-blue-400 underline" onClick={resplit}>Chia lại ngày cho shop đã có kế hoạch</button>}
+      <details className={card + ' group'}>
+        <summary className="cursor-pointer select-none px-4 py-3 text-sm text-slate-300">
+          <span className="font-bold text-white">Cách chia ngày</span> · sale đôi {dayLabel} gấp {double}, ngày 15 và 25 gấp {fixed}{special.length ? ', ' + special.length + ' ngày chiến dịch' : ''} <span className="text-blue-300 underline ml-1">Sửa</span>
+        </summary>
+        <div className="px-4 pb-4 space-y-3 border-t border-slate-800 pt-3">
+          <div className="flex flex-wrap gap-3 items-center">
+            <label className="text-sm text-slate-300">Sale đôi gấp<input className={input + ' ml-2 w-16 text-right'} inputMode="decimal" value={double} onChange={function(e) { setDouble(e.target.value); }} /></label>
+            <label className="text-sm text-slate-300">Ngày 15, 25 gấp<input className={input + ' ml-2 w-16 text-right'} inputMode="decimal" value={fixed} onChange={function(e) { setFixed(e.target.value); }} /></label>
+            <button className={btn} onClick={function() { setSpecial(special.concat({ date: month + '-01', weight: '2' })); }}>+ Thêm ngày chiến dịch</button>
+            {planned > 0 && <button className={btn} onClick={resplit}>Chia lại ngày cho shop đã có kế hoạch</button>}
+          </div>
+          {special.map(function(s, i) {
+            const set = function(patch: Partial<Special>) { setSpecial(special.map(function(x, j) { return j === i ? Object.assign({}, x, patch) : x; })); };
+            return (
+              <div key={i} className="flex flex-wrap items-center gap-2 text-sm text-slate-300">
+                <input type="date" aria-label="Ngày chiến dịch" className={input} min={month + '-01'} max={khtDays(month).slice(-1)[0]} value={s.date} onChange={function(e) { set({ date: e.target.value }); }} />
+                <span>gấp</span><input aria-label="Hệ số" className={input + ' w-16 text-right'} inputMode="decimal" value={s.weight} onChange={function(e) { set({ weight: e.target.value }); }} />
+                <span>lần ngày thường</span>
+                <button className="text-red-400 underline" onClick={function() { setSpecial(special.filter(function(_, j) { return j !== i; })); }}>Bỏ</button>
+              </div>
+            );
+          })}
+          <p className="text-xs text-slate-400">Hệ số 2 nghĩa là doanh số ngày đó gấp đôi ngày thường.</p>
         </div>
-        {special.map(function(s, i) {
-          const set = function(patch: Partial<Special>) { setSpecial(special.map(function(x, j) { return j === i ? Object.assign({}, x, patch) : x; })); };
+      </details>
+      {badWeight && <p className="text-sm text-red-400" role="alert">Hệ số chia ngày phải là số từ 0 đến 20.</p>}
+
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <Segmented label="Lọc theo sàn" value={channel} onChange={setChannel} options={[{ id: 'all', text: 'Tất cả' }, { id: 'Shopee', text: 'Shopee' }, { id: 'TikTok', text: 'TikTok' }]} />
+        <div className="flex flex-wrap items-center gap-2 text-sm text-slate-300">
+          <label>Tăng so {label(prev)}<input className={input + ' ml-2 w-16 text-right'} inputMode="decimal" value={growth} onChange={function(e) { setGrowth(e.target.value); }} /> %</label>
+          <button onClick={fillSuggested} disabled={badWeight} className={btn}>Điền gợi ý cho shop trống</button>
+        </div>
+      </div>
+
+      <section className={card + ' overflow-hidden'}>
+        <div className={'hidden lg:grid gap-3 px-4 py-2 text-xs font-semibold text-slate-400 ' + COLS}>
+          <span>Shop</span><span className="text-right">Đã bán {label(prev)}</span><span className="text-right">Mục tiêu (đ)</span><span className="text-right">MKT %</span><span className="text-right">Chi phí MKT</span><span>Trạng thái</span>
+        </div>
+        {channels.map(function(c) {
+          const list = rows.filter(function(r) { return r.shop.channel === c; });
           return (
-            <div key={i} className="flex flex-wrap items-center gap-2 text-xs text-gray-400">
-              <input type="date" aria-label="Ngày chiến dịch" className={field} min={month + '-01'} max={khtDays(month).slice(-1)[0]} value={s.date} onChange={function(e) { set({ date: e.target.value }); }} />
-              <span>gấp</span><input aria-label="Hệ số" className={field + ' w-16 text-right'} inputMode="decimal" value={s.weight} onChange={function(e) { set({ weight: e.target.value }); }} />
-              <span>lần ngày thường</span>
-              <button className="text-red-400 underline" onClick={function() { setSpecial(special.filter(function(_, j) { return j !== i; })); }}>Bỏ</button>
+            <div key={c}>
+              <ChannelHead name={c} count={list.length}>Mục tiêu <b className="text-white">{khnMoney(list.reduce(function(s, r) { return s + r.target; }, 0))}</b> · MKT <b className="text-amber-300">{khnMoney(list.reduce(function(s, r) { return s + r.mkt; }, 0))}</b></ChannelHead>
+              <ul className="divide-y divide-slate-800">
+                {list.map(function(r) {
+                  const change = r.base > 0 && r.target > 0 ? (r.target / r.base - 1) * 100 : null;
+                  const expanded = open?.id === r.shop.id;
+                  const show = function(tab: 'days' | 'products') { setOpen(expanded && open?.tab === tab ? null : { id: r.shop.id, tab: tab }); };
+                  return (
+                    <li key={r.shop.id} className={expanded ? 'bg-slate-950/60' : ''}>
+                      <div className={'grid grid-cols-2 gap-3 px-4 py-3 items-center ' + COLS}>
+                        <div className="col-span-2 lg:col-span-1 min-w-0">
+                          <p className="text-[15px] font-semibold text-white truncate">{r.shop.name}</p>
+                          <p className={'text-xs truncate ' + (r.owners ? 'text-slate-400' : 'text-red-400')}>{r.owners || 'Chưa có người giữ'}</p>
+                        </div>
+                        <div className="col-span-2 lg:col-span-1 lg:text-right" title={label(prev2) + ': ' + (r.h2.days ? khnMoney(r.h2.revenue) : 'chưa có số')}>
+                          <CellLabel>Đã bán {label(prev)}</CellLabel>
+                          <p className="text-sm text-slate-100">{r.h1.days ? khnMoney(r.h1.revenue) : '—'}</p>
+                          {r.h1.days > 0 && <p className="text-xs text-slate-500">{r.h1.days} ngày có số</p>}
+                        </div>
+                        <label className="block"><CellLabel>Mục tiêu (đ)</CellLabel>
+                          <input aria-label={'Mục tiêu ' + r.shop.name} className={input + ' w-full text-right text-[15px] font-semibold'} inputMode="numeric" value={grouped(r.value.target)} placeholder={r.base ? 'Gợi ý ' + formatCurrency(r.base) : r.kpi ? 'KPI ' + formatCurrency(r.kpi.kpiAmount) : '0'}
+                            onChange={function(e) { setEdit(r.shop.id, r.value, { target: digits(e.target.value).slice(0, 13) }); }} />
+                        </label>
+                        <label className="block"><CellLabel>MKT %</CellLabel>
+                          <input aria-label={'MKT phần trăm ' + r.shop.name} className={input + ' w-full text-right ' + (r.ads > KHT_ADS_CAP ? '!border-red-500' : '')} inputMode="decimal" value={r.value.ads} onChange={function(e) {
+                            // Cả ba ô riêng đã điền thì ô chung không còn tác dụng: sửa ô chung nghĩa là áp một % cho mọi ngày
+                            const all = r.value.adsRegular && r.value.adsDouble && r.value.adsFixed;
+                            setEdit(r.shop.id, r.value, Object.assign({ ads: e.target.value.replace(/[^\d.,]/g, '').slice(0, 5) }, all ? { adsRegular: '', adsDouble: '', adsFixed: '' } : {}));
+                          }} />
+                        </label>
+                        <div className="lg:text-right"><CellLabel>Chi phí MKT</CellLabel><p className="text-[15px] font-semibold text-amber-300">{r.shown ? khnMoney(r.mkt) : '—'}</p></div>
+                        <div><CellLabel>Trạng thái</CellLabel>
+                          {r.error ? <Chip tone="bad">{r.error}</Chip> : r.edited ? <Chip tone="warn">Chưa lưu</Chip> : r.plan ? <Chip tone="good">Đã lưu</Chip> : <Chip tone="muted">Chưa lập</Chip>}
+                          {change !== null && <p className="text-xs text-slate-400 mt-1">{(change >= 0 ? '+' : '') + change.toFixed(0)}% so sức bán</p>}
+                        </div>
+                        <div className="col-span-2 lg:col-span-6 flex gap-4 text-sm">
+                          <button className={'underline-offset-4 hover:underline ' + (expanded && open?.tab === 'days' ? 'text-white font-semibold underline' : 'text-blue-300')} aria-expanded={expanded && open?.tab === 'days'} onClick={function() { show('days'); }}>{expanded && open?.tab === 'days' ? '▾' : '▸'} Phân bổ theo ngày</button>
+                          <button className={'underline-offset-4 hover:underline ' + (expanded && open?.tab === 'products' ? 'text-white font-semibold underline' : 'text-blue-300')} aria-expanded={expanded && open?.tab === 'products'} onClick={function() { show('products'); }}>{expanded && open?.tab === 'products' ? '▾' : '▸'} Sản phẩm chủ lực</button>
+                        </div>
+                      </div>
+                      {expanded && (
+                        <div className="px-4 pb-4">
+                          {open?.tab === 'days'
+                            ? <Breakdown plan={r.shown} inputs={r.value} base={r.value.ads} onChange={function(patch) { setEdit(r.shop.id, r.value, patch); }} />
+                            : <Products shopId={r.shop.id} month={month} prevMonth={prev} growth={r.base > 0 && r.target > 0 ? r.target / r.base : 1} />}
+                        </div>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
             </div>
           );
         })}
-        {badWeight && <p className="text-xs text-red-400" role="alert">Hệ số phải là số từ 0 đến 20.</p>}
-        {preview && sample && !badWeight && (
-          <p className="text-xs text-gray-500">Ví dụ {sample.shop.name}: ngày thường {khnMoney(preview.regularDayTarget)}
-            {khtDays(month).filter(function(d) { return getDayType(d) !== 'regular' || weights.special[d] !== undefined; }).map(function(d) { return ' · ' + khnShortDate(d) + ' ' + khnMoney(getTargetForDate(d, preview)); }).join('')}</p>
-        )}
       </section>
 
-      <section className={card + ' p-4 space-y-3'}>
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-sm font-semibold text-gray-100">2. Chỉ tiêu từng shop</h2>
-          <div className="flex items-center gap-2 text-xs text-gray-400">
-            <label>Tăng so {label(prev)}<input className={field + ' ml-2 w-16 text-right'} inputMode="decimal" value={growth} onChange={function(e) { setGrowth(e.target.value); }} />%</label>
-            <button onClick={fillSuggested} disabled={badWeight} className="px-3 py-2 border border-slate-600 rounded-lg text-sm text-gray-200 hover:bg-slate-800 disabled:opacity-40">Điền gợi ý cho shop trống</button>
+      {/* Thanh lưu chỉ hiện khi có việc cần lưu hoặc vừa có thông báo */}
+      {(toSave.length > 0 || errors > 0 || message) && (
+        <div className="bg-slate-800 border border-blue-500/50 rounded-2xl p-4 space-y-2 sticky bottom-16 md:bottom-3 z-10 shadow-2xl">
+          <div className="flex flex-wrap items-center gap-3">
+            {toSave.length > 0 && <button onClick={save} disabled={badWeight} className={primary}>Lưu kế hoạch {toSave.length} shop</button>}
+            {toSave.length > 0 && month <= today.slice(0, 7) && (
+              <label className="flex items-center gap-2 text-sm text-slate-300"><input type="checkbox" checked={recalc} onChange={function(e) { setRecalc(e.target.checked); }} />Tính lại chỉ tiêu cho báo cáo đã nộp trong tháng này</label>
+            )}
+            {errors > 0 && <span className="text-sm text-red-300">{errors} shop còn thiếu số, chưa được lưu.</span>}
           </div>
+          {message && <p className="text-sm text-emerald-300" role="status">{message}</p>}
         </div>
-        <ul className="divide-y divide-slate-700/50">
-          {rows.map(function(r) {
-            const change = r.base > 0 && r.target > 0 ? (r.target / r.base - 1) * 100 : null;
-            return (
-              <li key={r.shop.id} className="py-3 space-y-2">
-                <div className="grid gap-2 md:grid-cols-[1fr_200px_110px_150px] md:items-center">
-                  <div className="min-w-0">
-                    <p className="text-sm font-medium text-gray-100">{r.shop.name} <span className="text-xs text-gray-500">{r.shop.channel}</span></p>
-                    <p className="text-xs text-gray-500">{r.owners || <span className="text-red-400">Chưa có người giữ</span>} · {label(prev2)} {r.h2.days ? khnMoney(r.h2.revenue) : '—'} · {label(prev)} {r.h1.days ? khnMoney(r.h1.revenue) + ' (' + r.h1.days + ' ngày)' : 'chưa có số'}</p>
-                  </div>
-                  <label className="text-xs text-gray-500">Mục tiêu (đ)
-                    <input className={field + ' w-full text-right mt-0.5'} inputMode="numeric" value={grouped(r.value.target)} placeholder={r.kpi ? 'KPI ' + formatCurrency(r.kpi.kpiAmount) : r.base ? 'Gợi ý ' + formatCurrency(r.base) : ''}
-                      onChange={function(e) { setEdit(r.shop.id, r.value, { target: digits(e.target.value).slice(0, 13) }); }} />
-                  </label>
-                  <label className="text-xs text-gray-500">MKT chung %
-                    <input className={field + ' w-full text-right mt-0.5 ' + (r.ads > KHT_ADS_CAP ? '!border-red-500' : '')} inputMode="decimal" value={r.value.ads} onChange={function(e) {
-                      // Cả ba ô riêng đã điền thì ô chung không còn tác dụng: sửa ô chung nghĩa là áp một % cho mọi ngày
-                      const all = r.value.adsRegular && r.value.adsDouble && r.value.adsFixed;
-                      setEdit(r.shop.id, r.value, Object.assign({ ads: e.target.value.replace(/[^\d.,]/g, '').slice(0, 5) }, all ? { adsRegular: '', adsDouble: '', adsFixed: '' } : {}));
-                    }} />
-                  </label>
-                  <div className="text-xs">
-                    {r.error ? <p className="text-red-400">{r.error}</p> : r.edited ? <p className="text-amber-400">Chưa lưu</p> : r.plan ? <p className="text-emerald-400">✓ Đã có kế hoạch</p> : <p className="text-gray-500">Chưa lập</p>}
-                    {change !== null && <p className="text-gray-500">{(change >= 0 ? '+' : '') + change.toFixed(0)}% so sức bán</p>}
-                    {r.shown && <p className="text-gray-500">MKT {khnMoney(r.mkt)}</p>}
-                    <button className="block text-blue-400 underline" aria-expanded={split === r.shop.id} onClick={function() { setSplit(split === r.shop.id ? '' : r.shop.id); }}>{split === r.shop.id ? 'Đóng phân bổ' : 'Phân bổ theo ngày'}</button>
-                    <button className="text-blue-400 underline" onClick={function() { setOpen(open === r.shop.id ? '' : r.shop.id); }}>{open === r.shop.id ? 'Đóng sản phẩm' : 'Sản phẩm chủ lực'}</button>
-                  </div>
-                </div>
-                {split !== r.shop.id && r.shown && (
-                  <p className="text-xs text-gray-500">Mỗi ngày (doanh số / MKT): thường {khnMoney(r.shown.regularDayTarget)} / <span className="text-amber-300">{khnMoney(r.shown.regularDayMkt)}</span>
-                    {' · '}sale đôi {khnMoney(r.shown.saleDoubleDayTarget)} / <span className="text-amber-300">{khnMoney(r.shown.saleDoubleDayMkt ?? r.shown.saleDayMkt)}</span>
-                    {' · '}ngày 15 và 25: {khnMoney(r.shown.saleFixedDayTarget)} / <span className="text-amber-300">{khnMoney(r.shown.saleFixedDayMkt ?? r.shown.saleDayMkt)}</span></p>
-                )}
-                {split === r.shop.id && <Breakdown plan={r.shown} inputs={r.value} base={r.value.ads} onChange={function(patch) { setEdit(r.shop.id, r.value, patch); }} />}
-                {open === r.shop.id && <Products shopId={r.shop.id} month={month} prevMonth={prev} growth={r.base > 0 && r.target > 0 ? r.target / r.base : 1} />}
-              </li>
-            );
-          })}
-        </ul>
-      </section>
-
-      <div className={card + ' p-4 space-y-2 sticky bottom-16 md:bottom-2 z-10 shadow-xl'}>
-        <div className="flex flex-wrap items-center gap-3">
-          <button onClick={save} disabled={!toSave.length || badWeight} className="px-5 py-2.5 bg-blue-600 text-white rounded-lg text-sm font-semibold hover:bg-blue-500 disabled:opacity-40 disabled:cursor-not-allowed">Lưu kế hoạch {toSave.length} shop</button>
-          {month <= today.slice(0, 7) && (
-            <label className="flex items-center gap-2 text-xs text-gray-400"><input type="checkbox" checked={recalc} onChange={function(e) { setRecalc(e.target.checked); }} />Tính lại chỉ tiêu cho báo cáo đã nộp trong tháng này</label>
-          )}
-          {errors > 0 && <span className="text-xs text-red-400">{errors} shop còn thiếu số, chưa được lưu.</span>}
-        </div>
-        {message && <p className="text-sm text-emerald-400" role="status">{message}</p>}
-      </div>
+      )}
     </div>
   );
 }

@@ -8,8 +8,9 @@ import { KHN_THRESHOLD, khnAddDays, khnCheck, khnIsShort, khnMoney, khnReasonLab
 import { KHN_CHANGED, KHN_FROM, KhnForm, khnEmptyDraft, khnKey, khnToNote, useKhnNotes, type KhnDraft } from '@/components/KhnExplain';
 import { KHW_CHANGED, KHW_FROM, useKhwPlans } from '@/components/KhwWeek';
 import { khwFind, khwLabel, khwMonday, khwOpenTasks, khwState } from '@/lib/ke-hoach-tuan';
+import { Bar, CellLabel, ChannelHead, Chip, Segmented, Stat, btn, card, primary, toneOf } from './ui';
 
-const card = 'bg-slate-900 border border-slate-700/50 rounded-xl';
+const COLS = 'lg:grid-cols-[minmax(0,1.5fr)_minmax(0,0.9fr)_minmax(0,0.9fr)_minmax(0,1.1fr)_minmax(0,1.5fr)_110px]';
 const errText = function(e: unknown) { return e instanceof Error ? e.message : String(e); };
 
 export default function TodayPlanPage() {
@@ -20,6 +21,9 @@ export default function TodayPlanPage() {
   const [failed, setFailed] = useState('');
   const [preview, setPreview] = useState<string | null>(null);
   const [showAll, setShowAll] = useState(false);
+  const [channel, setChannel] = useState<'all' | 'Shopee' | 'TikTok'>('all');
+  const [open, setOpen] = useState('');
+  const [allTasks, setAllTasks] = useState(false);
   const today = khnToday();
   const week = khwMonday(today);
   const weekStore = useKhwPlans(!!currentUser);
@@ -74,131 +78,152 @@ export default function TodayPlanPage() {
   const totalActual = stats.reduce(function(a, s) { return a + s.monthActual; }, 0);
   const totalPlan = stats.reduce(function(a, s) { return a + s.planToDate; }, 0);
 
+  const totalMkt = stats.reduce(function(a, s) { return a + (s.todayMkt || 0); }, 0);
+  const ratio = totalPlan > 0 ? totalActual / totalPlan : null;
+  const todo = needs.length + openNotes.length + dueWeek.length + toSubmit.length;
+  const channels = (['Shopee', 'TikTok'] as const).filter(function(c) { return (channel === 'all' || channel === c) && stats.some(function(s) { return s.shop.channel === c; }); });
+
+  // Việc đang làm: giải trình và kế hoạch tuần gộp một danh sách, mặc định chỉ hiện 5 việc đầu
+  const tasks = openNotes.concat(doneToday).map(function(n) {
+    return { key: khnKey(n), done: !!n.doneAt, title: n.action, meta: shopName(n.shopId) + ' · ' + khnReasonLabel(n.reason) + (isAdmin ? ' · ' + n.byName : ''), due: n.due, click: function() { toggle(n.shopId, n.date, !n.doneAt); } };
+  }).concat(dueWeek.map(function(t) {
+    return { key: t.task.id + t.shopId, done: false, title: t.task.title, meta: shopName(t.shopId) + ' · việc đăng ký tuần', due: t.task.due, click: function() { doneWeek(t.shopId, t.weekStart, t.task.id); } };
+  })).sort(function(a, b) { return Number(a.done) - Number(b.done) || a.due.localeCompare(b.due); });
+  const warn = 'rounded-xl border border-amber-500/40 bg-amber-500/10 text-amber-100 text-sm px-4 py-3';
+  const bad = 'rounded-xl border border-red-500/40 bg-red-500/10 text-red-200 text-sm px-4 py-3';
+
   return (
-    <div className="p-3 md:p-6 max-w-5xl mx-auto space-y-4">
-      <div>
-        <h1 className="text-2xl font-bold text-gray-100">Hôm nay · {khnShortDate(today)}</h1>
-        <p className="text-sm text-gray-500 mt-1">{isAdmin ? 'Toàn bộ shop' : 'Các shop bạn giữ'}. Ngày đạt dưới {KHN_THRESHOLD * 100}% chỉ tiêu phải giải trình.</p>
+    <div className="p-3 md:p-6 max-w-6xl mx-auto space-y-4">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h1 className="text-2xl font-bold text-white">Hôm nay · {khnShortDate(today)}</h1>
+        <p className="text-sm text-slate-400">{isAdmin ? 'Toàn bộ shop' : 'Các shop bạn giữ'}</p>
       </div>
 
-      {error && <div role="alert" className="rounded-lg border border-red-500/40 bg-red-500/10 text-red-300 text-sm px-4 py-3">Không tải được giải trình: {error}. <button className="underline font-semibold" onClick={reload}>Thử lại</button></div>}
-      {isAdmin && noPlan > 0 && <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 text-amber-200 text-sm px-4 py-3">{noPlan} shop chưa có kế hoạch tháng {Number(today.slice(5, 7))}, đang tính tạm theo KPI. <Link href="/ke-hoach/thang" className="underline font-semibold">Lập kế hoạch</Link></div>}
-      {failed && <div role="alert" className="rounded-lg border border-red-500/40 bg-red-500/10 text-red-300 text-sm px-4 py-3">{failed}</div>}
-      {!myShops.length && <div className={card + ' p-5 text-sm text-gray-400'}>Bạn chưa được giao shop nào. Nhờ admin gán shop ở trang Quản trị &gt; Shop.</div>}
+      {error && <div role="alert" className={bad}>Không tải được giải trình: {error}. <button className="underline font-semibold" onClick={reload}>Thử lại</button></div>}
+      {weekStore.error && <div role="alert" className={bad}>Không tải được kế hoạch tuần: {weekStore.error}. <button className="underline font-semibold" onClick={weekStore.reload}>Thử lại</button></div>}
+      {failed && <div role="alert" className={bad}>{failed}</div>}
+      {!myShops.length && <div className={card + ' p-5 text-sm text-slate-300'}>Bạn chưa được giao shop nào. Nhờ admin gán shop ở trang Quản trị &gt; Shop.</div>}
 
       {myShops.length > 0 && (
-        <div className="grid grid-cols-3 gap-2">
-          <div className={card + ' p-3'}><p className="text-xs text-gray-500">Cần bán hôm nay</p><p className="text-lg md:text-xl font-bold text-gray-100">{khnMoney(totalToday)}</p></div>
-          <div className={card + ' p-3'}><p className="text-xs text-gray-500">Từ đầu tháng so kế hoạch</p><p className={'text-lg md:text-xl font-bold ' + (totalPlan && totalActual < totalPlan * KHN_THRESHOLD ? 'text-red-400' : 'text-emerald-400')}>{totalPlan > 0 ? Math.floor(totalActual / totalPlan * 100) + '%' : '—'}</p></div>
-          <div className={card + ' p-3'}><p className="text-xs text-gray-500">Việc cần làm</p><p className={'text-lg md:text-xl font-bold ' + (needs.length ? 'text-red-400' : 'text-gray-100')}>{notes ? needs.length + openNotes.length + dueWeek.length + toSubmit.length : '…'}</p></div>
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <Stat label="Cần bán hôm nay" value={khnMoney(totalToday)} />
+          <Stat label="Chi phí MKT hôm nay" value={totalMkt ? khnMoney(totalMkt) : '—'} tone="warn" hint={totalMkt && totalToday ? (totalMkt / totalToday * 100).toFixed(1) + '% chỉ tiêu ngày' : 'chưa có kế hoạch tháng'} />
+          <Stat label="Tiến độ tháng" value={ratio === null ? '—' : Math.floor(ratio * 100) + '%'} tone={toneOf(ratio)}
+            hint={ratio === null ? 'tính từ ngày 2' : <Bar ratio={ratio} tone={toneOf(ratio)} label={'Đạt ' + Math.floor(ratio * 100) + '% kế hoạch đến hôm qua'} />} />
+          <Stat label={isAdmin ? 'Ngày nợ giải trình' : 'Việc cần làm'} value={notes ? (isAdmin ? needs.length : todo) : '…'} tone={(isAdmin ? needs.length : todo) ? 'bad' : 'good'}
+            hint={isAdmin ? <Link href="/ke-hoach/doi" className="text-blue-300 underline">Xem ở Bảng đội</Link> : undefined} />
         </div>
       )}
 
-      {weekStore.error && <div role="alert" className="rounded-lg border border-red-500/40 bg-red-500/10 text-red-300 text-sm px-4 py-3">Không tải được kế hoạch tuần: {weekStore.error}. <button className="underline font-semibold" onClick={weekStore.reload}>Thử lại</button></div>}
-      {toSubmit.length > 0 && <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 text-amber-200 text-sm px-4 py-3">Cần nộp kế hoạch tuần {khwLabel(week)}: {toSubmit.map(function(s) { return s.name; }).join(', ')}. <Link href="/ke-hoach/tuan" className="underline font-semibold">Nộp ngay</Link></div>}
-
-      {isAdmin && needs.length > 0 && (
-        <section className={card + ' p-4'}>
-          <h2 className="text-base font-semibold text-red-400 mb-2">Còn nợ giải trình ({needs.length} ngày)</h2>
-          <ul className="divide-y divide-slate-700/50">
-            {stats.filter(function(s) { return s.needs.length > 0; }).map(function(s) {
-              return (
-                <li key={s.shop.id} className="py-2 text-sm">
-                  <span className="text-gray-100 font-medium">{shopName(s.shop.id)}</span> <span className="text-gray-400">· {owners(s.shop.assignedTo)}</span>
-                  <p className="text-xs text-gray-500">Ngày {s.needs.map(function(n) { return khnShortDate(n.date); }).join(', ')}</p>
-                </li>
-              );
-            })}
-          </ul>
-        </section>
-      )}
+      {isAdmin && noPlan > 0 && <div className={warn}>{noPlan} shop chưa có kế hoạch tháng {Number(today.slice(5, 7))}, đang tính tạm theo KPI. <Link href="/ke-hoach/thang" className="underline font-semibold">Lập kế hoạch</Link></div>}
+      {toSubmit.length > 0 && <div className={warn}>Cần nộp kế hoạch tuần {khwLabel(week)}: {toSubmit.map(function(s) { return s.name; }).join(', ')}. <Link href="/ke-hoach/tuan" className="underline font-semibold">Nộp ngay</Link></div>}
 
       {!isAdmin && needs.length > 0 && (
-        <section className={card + ' p-4 space-y-3'}>
-          <h2 className="text-base font-semibold text-red-400">1. Giải trình ngày hụt số ({needs.length})</h2>
-          {needs.slice(0, showAll ? needs.length : 3).map(function(n) {
+        <section className={card + ' p-4 space-y-3 !border-red-500/50'}>
+          <h2 className="text-base font-bold text-red-300">Cần giải trình {needs.length} ngày hụt số <span className="font-normal text-sm text-slate-400">(đạt dưới {KHN_THRESHOLD * 100}%)</span></h2>
+          {needs.slice(0, showAll ? needs.length : 2).map(function(n) {
             return <KhnForm key={khnKey(n)} need={n} shopName={shopName(n.shopId)} today={today} draft={draftOf(n)}
               onChange={function(d) { setDrafts(function(old) { return Object.assign({}, old, { [khnKey(n)]: d }); }); }} />;
           })}
           <div className="flex flex-wrap items-center gap-3">
-            <button onClick={submit} disabled={!ready.length || !!busy} className="px-5 py-2.5 bg-blue-600 text-white rounded-lg text-sm font-medium hover:bg-blue-500 disabled:opacity-40 disabled:cursor-not-allowed">
-              {busy === 'save' ? 'Đang lưu...' : 'Nộp ' + ready.length + ' giải trình đã đủ'}
-            </button>
-            {needs.length > 3 && <button onClick={function() { setShowAll(!showAll); }} className="text-sm text-blue-400 underline">{showAll ? 'Thu gọn' : 'Xem thêm ' + (needs.length - 3) + ' ngày'}</button>}
+            <button onClick={submit} disabled={!ready.length || !!busy} className={primary}>{busy === 'save' ? 'Đang lưu...' : 'Nộp ' + ready.length + ' giải trình đã đủ'}</button>
+            {needs.length > 2 && <button onClick={function() { setShowAll(!showAll); }} className="text-sm text-blue-300 underline">{showAll ? 'Thu gọn' : 'Xem thêm ' + (needs.length - 2) + ' ngày'}</button>}
           </div>
         </section>
       )}
 
-      {(openNotes.length > 0 || doneToday.length > 0 || dueWeek.length > 0) && (
-        <section className={card + ' p-4'}>
-          <h2 className="text-base font-semibold text-gray-100 mb-2">{!isAdmin && needs.length ? '2. ' : ''}Việc đang làm</h2>
-          <ul className="divide-y divide-slate-700/50">
-            {openNotes.concat(doneToday).map(function(n) {
-              const late = !n.doneAt && n.due < today;
+      {tasks.length > 0 && (
+        <section className={card + ' overflow-hidden'}>
+          <h2 className="px-4 py-3 text-base font-bold text-white border-b border-slate-800">Việc đang làm <span className="font-normal text-sm text-slate-400">({tasks.filter(function(t) { return !t.done; }).length} chưa xong)</span></h2>
+          <ul className="divide-y divide-slate-800">
+            {tasks.slice(0, allTasks ? tasks.length : 5).map(function(t) {
+              const late = !t.done && t.due < today;
               return (
-                <li key={khnKey(n)} className="py-2 flex items-start gap-3">
-                  <button disabled={!!busy} onClick={function() { toggle(n.shopId, n.date, !n.doneAt); }}
-                    className={'shrink-0 px-3 py-1.5 rounded-lg text-xs font-semibold border ' + (n.doneAt ? 'border-emerald-500/40 text-emerald-400' : 'border-slate-600 text-gray-200 hover:bg-slate-800')}>
-                    {n.doneAt ? '✓ Xong' : 'Báo xong'}
-                  </button>
-                  <div className="min-w-0">
-                    <p className={'text-sm break-words ' + (n.doneAt ? 'text-gray-500 line-through' : 'text-gray-100')}>{n.action}</p>
-                    <p className="text-xs text-gray-500">{shopName(n.shopId)} · hụt ngày {khnShortDate(n.date)}: {khnReasonLabel(n.reason)} · <span className={late ? 'text-red-400 font-semibold' : ''}>{late ? 'quá hạn ' : 'hạn '}{khnShortDate(n.due)}</span>{isAdmin ? ' · ' + n.byName : ''}</p>
+                <li key={t.key} className="px-4 py-2.5 flex items-center gap-3">
+                  <button disabled={!!busy} onClick={t.click} className={'shrink-0 w-24 py-1.5 rounded-lg text-sm font-semibold border ' + (t.done ? 'border-emerald-500/40 text-emerald-300' : 'border-slate-600 text-white hover:bg-slate-800')}>{t.done ? '✓ Xong' : 'Báo xong'}</button>
+                  <div className="min-w-0 flex-1">
+                    <p className={'text-sm break-words ' + (t.done ? 'text-slate-500 line-through' : 'text-white')}>{t.title}</p>
+                    <p className="text-xs text-slate-400 truncate">{t.meta}</p>
                   </div>
-                </li>
-              );
-            })}
-            {dueWeek.map(function(t) {
-              return (
-                <li key={t.task.id + t.shopId} className="py-2 flex items-start gap-3">
-                  <button disabled={!!busy} onClick={function() { doneWeek(t.shopId, t.weekStart, t.task.id); }} className="shrink-0 px-3 py-1.5 rounded-lg text-xs font-semibold border border-slate-600 text-gray-200 hover:bg-slate-800 disabled:opacity-40">Báo xong</button>
-                  <div className="min-w-0">
-                    <p className="text-sm text-gray-100 break-words">{t.task.title}</p>
-                    <p className="text-xs text-gray-500">{shopName(t.shopId)} · việc đăng ký tuần · <span className={t.task.due < today ? 'text-red-400 font-semibold' : ''}>{t.task.due < today ? 'quá hạn ' : 'hạn '}{khnShortDate(t.task.due)}</span></p>
-                  </div>
+                  <Chip tone={t.done ? 'muted' : late ? 'bad' : 'info'}>{late ? 'Quá hạn ' : 'Hạn '}{khnShortDate(t.due)}</Chip>
                 </li>
               );
             })}
           </ul>
+          {tasks.length > 5 && <button onClick={function() { setAllTasks(!allTasks); }} className="w-full py-2 text-sm text-blue-300 underline border-t border-slate-800">{allTasks ? 'Thu gọn' : 'Xem thêm ' + (tasks.length - 5) + ' việc'}</button>}
         </section>
       )}
 
-      <section className="grid gap-3 md:grid-cols-2">
-        {stats.map(function(s) {
-          const pct = s.planToDate > 0 ? s.monthActual / s.planToDate : null;
-          const y = s.yesterday;
-          return (
-            <article key={s.shop.id} className={card + ' p-4 space-y-2'}>
-              <div className="flex items-baseline justify-between gap-2">
-                <h3 className="font-semibold text-gray-100 truncate">{s.shop.name} <span className="text-xs text-gray-500">{s.shop.channel}</span></h3>
-                {pct !== null && <span className={'text-sm font-bold ' + (pct >= 1 ? 'text-emerald-400' : pct >= KHN_THRESHOLD ? 'text-amber-400' : 'text-red-400')}>{Math.floor(pct * 100)}%</span>}
-              </div>
-              {isAdmin && <p className="text-xs text-gray-500">Người giữ: {owners(s.shop.assignedTo)}</p>}
-              {s.monthTarget <= 0 ? <p className="text-sm text-amber-400">Chưa có chỉ tiêu tháng này.</p> : (
-                <dl className="text-sm space-y-1">
-                  <div className="flex justify-between gap-2"><dt className="text-gray-400">Chỉ tiêu hôm nay</dt><dd className="font-bold text-gray-100">{khnMoney(s.todayTarget)}</dd></div>
-                  <div className="flex justify-between gap-2"><dt className="text-gray-400">Chi phí MKT hôm nay</dt><dd className="font-semibold text-amber-300">{s.todayMkt === null ? 'chưa có kế hoạch' : khnMoney(s.todayMkt)}</dd></div>
-                  <div className="flex justify-between gap-2"><dt className="text-gray-400">Hôm qua</dt>
-                    <dd className={y.actual === null ? 'text-amber-400' : khnIsShort(y.actual, y.target) ? 'text-red-400' : 'text-emerald-400'}>{y.actual === null ? 'Chưa nộp báo cáo' : khnMoney(y.actual) + ' / ' + khnMoney(y.target)}</dd></div>
-                  <div className="flex justify-between gap-2"><dt className="text-gray-400">Tháng này</dt><dd className="text-gray-200">{khnMoney(s.monthActual)} / {khnMoney(s.monthTarget)}</dd></div>
-                  <div className="flex justify-between gap-2"><dt className="text-gray-400">Mỗi ngày còn lại cần</dt><dd className="text-gray-200">{khnMoney(s.perDayNeeded)}</dd></div>
-                </dl>
-              )}
-              {s.missingDays.length > 0 && <p className="text-xs text-amber-400">Thiếu báo cáo {s.missingDays.length} ngày (gần nhất {khnShortDate(s.missingDays[s.missingDays.length - 1])}). <Link href="/reports" className="underline font-semibold">Nộp báo cáo</Link></p>}
-            </article>
-          );
-        })}
-      </section>
+      {myShops.length > 0 && (
+        <>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-base font-bold text-white">Theo dõi từng shop</h2>
+            {new Set(myShops.map(function(s) { return s.channel; })).size > 1 && <Segmented label="Lọc theo sàn" value={channel} onChange={setChannel} options={[{ id: 'all', text: 'Tất cả' }, { id: 'Shopee', text: 'Shopee' }, { id: 'TikTok', text: 'TikTok' }]} />}
+          </div>
+          <section className={card + ' overflow-hidden'}>
+            <div className={'hidden lg:grid gap-3 px-4 py-2 text-xs font-semibold text-slate-400 ' + COLS}>
+              <span>Shop</span><span className="text-right">Cần bán hôm nay</span><span className="text-right">MKT hôm nay</span><span className="text-right">Hôm qua</span><span>Tiến độ tháng</span><span>Cần xử lý</span>
+            </div>
+            {channels.map(function(c) {
+              const list = stats.filter(function(s) { return s.shop.channel === c; });
+              return (
+                <div key={c}>
+                  <ChannelHead name={c} count={list.length}>Hôm nay <b className="text-white">{khnMoney(list.reduce(function(a, s) { return a + s.todayTarget; }, 0))}</b> · MKT <b className="text-amber-300">{khnMoney(list.reduce(function(a, s) { return a + (s.todayMkt || 0); }, 0))}</b></ChannelHead>
+                  <ul className="divide-y divide-slate-800">
+                    {list.map(function(s) {
+                      const pct = s.planToDate > 0 ? s.monthActual / s.planToDate : null;
+                      const y = s.yesterday;
+                      const yRatio = y.actual !== null && y.target > 0 ? y.actual / y.target : null;
+                      const expanded = open === s.shop.id;
+                      return (
+                        <li key={s.shop.id}>
+                          <button aria-expanded={expanded} onClick={function() { setOpen(expanded ? '' : s.shop.id); }} className={'w-full text-left grid grid-cols-2 gap-3 px-4 py-3 items-center hover:bg-slate-800/50 ' + COLS}>
+                            <span className="col-span-2 lg:col-span-1 min-w-0 block">
+                              <span className="block text-[15px] font-semibold text-white truncate">{expanded ? '▾' : '▸'} {s.shop.name}</span>
+                              {isAdmin && <span className="block text-xs text-slate-400 truncate">{owners(s.shop.assignedTo)}</span>}
+                            </span>
+                            <span className="block lg:text-right"><CellLabel>Cần bán hôm nay</CellLabel><span className="text-[15px] font-semibold text-white">{s.monthTarget > 0 ? khnMoney(s.todayTarget) : '—'}</span></span>
+                            <span className="block lg:text-right"><CellLabel>MKT hôm nay</CellLabel><span className="text-[15px] font-semibold text-amber-300">{s.todayMkt === null ? '—' : khnMoney(s.todayMkt)}</span></span>
+                            <span className="block lg:text-right"><CellLabel>Hôm qua</CellLabel>
+                              {y.actual === null ? <Chip tone="warn">Chưa nộp</Chip> : <><span className="block text-sm text-slate-100">{khnMoney(y.actual)}</span>{yRatio !== null && <Chip tone={khnIsShort(y.actual, y.target) ? 'bad' : toneOf(yRatio)}>{Math.floor(yRatio * 100)}%</Chip>}</>}
+                            </span>
+                            <span className="block min-w-0"><CellLabel>Tiến độ tháng</CellLabel>
+                              <span className="flex items-center gap-2"><span className="flex-1 block"><Bar ratio={pct} tone={toneOf(pct)} label={pct === null ? 'Chưa có tiến độ' : 'Đạt ' + Math.floor(pct * 100) + '%'} /></span><span className="text-sm font-bold text-white w-11 text-right">{pct === null ? '—' : Math.floor(pct * 100) + '%'}</span></span>
+                              <span className="block text-xs text-slate-400 mt-1">{khnMoney(s.monthActual)} / {khnMoney(s.monthTarget)}</span>
+                            </span>
+                            <span className="block space-y-1"><CellLabel>Cần xử lý</CellLabel>
+                              {s.monthTarget <= 0 ? <Chip tone="warn">Chưa có chỉ tiêu</Chip> : s.needs.length ? <Chip tone="bad">Nợ {s.needs.length} ngày</Chip> : s.missingDays.length ? <Chip tone="warn">Thiếu {s.missingDays.length} BC</Chip> : <Chip tone="good">Ổn</Chip>}
+                            </span>
+                          </button>
+                          {expanded && (
+                            <div className="px-4 pb-3 grid gap-2 sm:grid-cols-3 text-sm bg-slate-950/50">
+                              <p className="pt-3 text-slate-400">Mỗi ngày còn lại cần<br /><b className="text-white">{khnMoney(s.perDayNeeded)}</b></p>
+                              <p className="pt-3 text-slate-400">Ngày chưa giải trình<br /><b className="text-white">{s.needs.length ? s.needs.map(function(n) { return khnShortDate(n.date); }).join(', ') : 'không có'}</b></p>
+                              <p className="pt-3 text-slate-400">Ngày thiếu báo cáo<br /><b className="text-white">{s.missingDays.length ? s.missingDays.length + ' ngày, gần nhất ' + khnShortDate(s.missingDays[s.missingDays.length - 1]) : 'không có'}</b>{s.missingDays.length > 0 && <> <Link href="/reports" className="text-blue-300 underline">Nộp báo cáo</Link></>}</p>
+                            </div>
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              );
+            })}
+          </section>
+        </>
+      )}
 
       {isAdmin && (
-        <section className={card + ' p-4 space-y-2'}>
-          <h2 className="text-sm font-semibold text-gray-100">Tin Lark buổi sáng (10h30)</h2>
-          <div className="flex gap-2">
-            <button disabled={!!busy} onClick={function() { run('preview', async function() { setPreview((await dbKhnRemind(false)).text || 'Chưa có shop nào có chỉ tiêu.'); }); }} className="px-4 py-2 border border-slate-600 rounded-lg text-sm text-gray-200 hover:bg-slate-800 disabled:opacity-40">Xem trước</button>
-            <button disabled={!!busy || !preview} onClick={function() { if (window.confirm('Gửi tin này vào nhóm Lark ngay bây giờ?')) run('send', async function() { setPreview((await dbKhnRemind(true)).text); }); }} className="px-4 py-2 bg-blue-600 text-white rounded-lg text-sm font-medium hover:bg-blue-500 disabled:opacity-40">Gửi ngay</button>
+        <details className={card}>
+          <summary className="cursor-pointer select-none px-4 py-3 text-sm font-bold text-white">Tin Lark buổi sáng (10h30)</summary>
+          <div className="px-4 pb-4 space-y-2 border-t border-slate-800 pt-3">
+            <div className="flex gap-2">
+              <button disabled={!!busy} onClick={function() { run('preview', async function() { setPreview((await dbKhnRemind(false)).text || 'Chưa có shop nào có chỉ tiêu.'); }); }} className={btn}>Xem trước</button>
+              <button disabled={!!busy || !preview} onClick={function() { if (window.confirm('Gửi tin này vào nhóm Lark ngay bây giờ?')) run('send', async function() { setPreview((await dbKhnRemind(true)).text); }); }} className={primary}>Gửi ngay</button>
+            </div>
+            {preview && <pre className="whitespace-pre-wrap text-xs text-slate-300 bg-slate-950 border border-slate-800 rounded-lg p-3 max-h-96 overflow-auto">{preview}</pre>}
           </div>
-          {preview && <pre className="whitespace-pre-wrap text-xs text-gray-300 bg-slate-950 border border-slate-700/50 rounded-lg p-3 max-h-96 overflow-auto">{preview}</pre>}
-        </section>
+        </details>
       )}
     </div>
   );
