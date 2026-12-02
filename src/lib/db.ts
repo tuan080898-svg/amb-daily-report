@@ -7,6 +7,7 @@ import type { PxkData, PxkBatch } from './pxk';
 import type { DcConfig, DcSession, DcSettings, DcBo } from './doichieu';
 import type { TdAdj, TdSnap } from './doichieu-tudong';
 import type { KhPlan } from './ke-hoach-tiktok';
+import { bkApply, bkMerge, type BkAction, type BkPlan } from './ke-hoach-booking';
 import type { SkData } from './sokho';
 import type { CbReport } from './canhbao';
 import type { KhnNote } from './ke-hoach-ngay';
@@ -1014,6 +1015,34 @@ export async function dbGetKhTiktok(month: string): Promise<KhPlan | null> {
 export async function dbSaveKhTiktok(plan: KhPlan): Promise<KhPlan> {
   if (!supabase) { try { localStorage.setItem('amb_demo_koc_' + plan.month, JSON.stringify(plan)); } catch { /* không lưu được */ } return plan; }
   const r = await postApi('/api/ke-hoach-tiktok', 'save', plan) as { plan: KhPlan };
+  return r.plan;
+}
+
+// Bám mục tiêu đội booking theo tháng. Không có Supabase (chế độ dữ liệu mẫu): lưu trong trình duyệt, người dùng thao tác như admin.
+export async function dbGetKhBooking(month: string): Promise<BkPlan | null> {
+  if (!supabase) { try { return JSON.parse(localStorage.getItem('amb_demo_bk_' + month) || 'null') as BkPlan | null; } catch { return null; } }
+  const r = await callApi<{ plan: BkPlan | null }>('/api/ke-hoach-booking?month=' + encodeURIComponent(month));
+  return r.plan || null;
+}
+export async function dbSaveKhBooking(plan: BkPlan): Promise<BkPlan> {
+  if (!supabase) {
+    const old = await dbGetKhBooking(plan.month);
+    const merged = bkMerge(old, plan);
+    try { localStorage.setItem('amb_demo_bk_' + plan.month, JSON.stringify(merged)); } catch { /* không lưu được */ }
+    return merged;
+  }
+  const r = await postApi('/api/ke-hoach-booking', 'save', plan) as { plan: BkPlan };
+  return r.plan;
+}
+export async function dbActKhBooking(month: string, a: BkAction, name: string, today: string): Promise<BkPlan> {
+  if (!supabase) {
+    const old = await dbGetKhBooking(month);
+    if (!old) throw new Error('Tháng này chưa có kế hoạch');
+    const next = bkApply(old, a, { admin: true, name: name }, today, new Date().toISOString());
+    try { localStorage.setItem('amb_demo_bk_' + month, JSON.stringify(next)); } catch { /* không lưu được */ }
+    return next;
+  }
+  const r = await postApi('/api/ke-hoach-booking', 'act', Object.assign({ month: month }, a)) as { plan: BkPlan };
   return r.plan;
 }
 
