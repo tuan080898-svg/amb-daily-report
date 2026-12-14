@@ -563,11 +563,11 @@ export default function DashboardPage() {
           </div>
         </div>
         <div className="bg-slate-900 border border-slate-700/50 rounded-xl p-3 md:p-4">
-          <p className="text-[10px] md:text-xs text-gray-500 mb-1">ROAS</p>
-          <p className={'text-sm md:text-lg font-bold ' + (summary.totalAds > 0 && summary.totalActual / summary.totalAds < 3 ? 'text-amber-400' : 'text-gray-100')}>
-            {summary.totalAds > 0 ? (summary.totalActual / summary.totalAds).toFixed(1) : '—'}
+          <p className="text-[10px] md:text-xs text-gray-500 mb-1">% MKT</p>
+          <p className={'text-sm md:text-lg font-bold ' + (summary.totalActual > 0 && summary.totalAds / summary.totalActual > 0.2 ? 'text-red-400' : summary.totalActual > 0 && summary.totalAds / summary.totalActual > 0.18 ? 'text-amber-400' : 'text-gray-100')}>
+            {summary.totalActual > 0 ? formatPercent(summary.totalAds / summary.totalActual) : '—'}
           </p>
-          <p className="text-[10px] md:text-xs text-gray-500 mt-0.5">CPO {summary.totalOrders > 0 ? formatCurrency(Math.round(summary.totalAds / summary.totalOrders)) : '—'}</p>
+          <p className="text-[10px] md:text-xs text-gray-500 mt-0.5">ROAS {summary.totalAds > 0 ? (summary.totalActual / summary.totalAds).toFixed(1) : '—'} · CPO {summary.totalOrders > 0 ? formatCurrency(Math.round(summary.totalAds / summary.totalOrders)) : '—'}</p>
         </div>
         <div className="bg-slate-900 border border-slate-700/50 rounded-xl p-3 md:p-4">
           <p className="text-[10px] md:text-xs text-gray-500 mb-1">Cảnh báo</p>
